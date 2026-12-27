@@ -1,0 +1,13 @@
+{
+  "name": "weekly-shop",
+  "version": "0.1.0",
+  "description": "A personal recipe library that remembers what you cook.",
+  "type": "module",
+  "private": true,
+  "engines": { "node": ">=24" },
+  "scripts": {
+    "start": "node src/server.js",
+    "start:phone": "node src/server.js --phone",
+    "test": "node --test \"test/*.test.js\""
+  }
+}
