@@ -569,13 +569,13 @@ async function pantryPage() {
       for (const m of r.missing) await api('PATCH', `/plans/${plans[0].id}`, { addExtra: `${[m.amount, m.name].filter(Boolean).join(' ')} (for ${r.title})` });
       toast('Added to your shopping list, under “Also”');
     }) }, r.missing.length === 1 ? 'Add it to my shopping list' : 'Add these to my shopping list');
-    return h('li', { class: 'dish' },
+    return h('li', { class: 'dish with-photo' }, photo(r), h('div', { class: 'dish-text' },
       h('h3', {}, dishName(r)),
       h('p', { class: 'meta' }, [duration(r.totalMinutes), r.url ? `From ${r.site}` : madeText(r)].filter(Boolean).join(' · ')),
       h('p', {}, h('strong', {}, 'Uses: '), r.uses.join(', ')),
       r.missing.length > 0 && h('p', {}, h('strong', {}, 'To buy: '), r.missing.map((m) => m.name).join(', ')),
       r.basics.length > 0 && h('p', { class: 'meta' }, `Assumes you have: ${r.basics.join(', ')}`),
-      h('div', { class: 'row' }, r.url && h('a', { class: 'button', href: `#/add/${encodeURIComponent(r.url)}` }, 'Check and save'), r.missing.length > 0 && plans.length > 0 && buy));
+      h('div', { class: 'row' }, r.url && h('a', { class: 'button', href: `#/add/${encodeURIComponent(r.url)}` }, 'Check and save'), r.missing.length > 0 && plans.length > 0 && buy)));
   }
 
   function draw() {

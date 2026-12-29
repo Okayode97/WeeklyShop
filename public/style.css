@@ -123,6 +123,9 @@ footer { padding: 0 1rem 2rem; text-align: center; }
 .ideas { margin: .5rem 0 0; }
 .ideas button { font-weight: 400; background: var(--bg); }
 .inline { display: grid; grid-template-columns: 1fr auto; gap: .6rem; }
+.dish-text { display: grid; gap: .6rem; align-content: start; }
+.with-photo .photo { aspect-ratio: 16 / 9; border-radius: .6rem; }
+@media (min-width: 40rem) { .with-photo { grid-template-columns: 15rem minmax(0, 1fr); gap: 1.2rem; align-items: start; } .with-photo .photo { aspect-ratio: 4 / 3; } }
 @media (min-width: 60rem) { .plan { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
 @media (max-width: 45rem) { nav { order: 3; width: 100%; flex-wrap: wrap; justify-content: space-between; gap: 0; } nav a { padding: .5rem .4rem; font-size: .92rem; } }
 @media (max-width: 30rem) { .tools { grid-template-columns: 1fr; } .grid { grid-template-columns: 1fr; } }
