@@ -2,6 +2,7 @@
   "name": "weekly-shop",
   "version": "0.1.0",
   "description": "A personal recipe library that remembers what you cook.",
+  "license": "MIT",
   "type": "module",
   "private": true,
   "engines": { "node": ">=24" },

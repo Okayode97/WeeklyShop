@@ -5,7 +5,7 @@ A personal recipe library that remembers what you cook. It runs on your own comp
 ## What it does
 
 - Imports recipes from a web link, a pasted caption, or by hand
-- Keeps your own notes and favourites with each recipe
+- Keeps your own notes, tags and favourites with each recipe
 - Logs each time you make something, and sorts by what you haven't made for longest
 - Plans one or two weeks of meals from your recipes, favouring what you haven't had lately
 - Builds a shopping list with amounts scaled to the people eating, converted to metric and grouped by aisle
@@ -50,3 +50,7 @@ Everything is stored in `data/weeklyshop.db`. To back up, close the app and copy
 ```
 npm test
 ```
+
+## Licence
+
+[MIT](LICENSE)

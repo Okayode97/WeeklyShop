@@ -63,19 +63,21 @@ test('spots allergens and disliked foods without common false alarms', () => {
   assert.deepEqual(check(['3 anchovies', '200g cherry tomatoes'], [], ['anchovy', 'Tomatoes', 'olive']), ['anchovy', 'Tomatoes']);
 });
 
-const recipe = (id, title, extra = {}) => ({ id, title, tags: [], ingredients: [], avoid: [], lastCooked: null, favourite: false, totalMinutes: 30, servings: 2, ...extra });
+const recipe = (id, title, extra = {}) => ({ id, title, tags: [], ingredients: [], avoid: [], lastCooked: null, favourite: false, suggest: true, totalMinutes: 30, servings: 2, ...extra });
 const answers = { startOn: '2026-12-28', weeks: 1, people: 2, mealsPerWeek: 5, dishes: 3, maxMinutes: null, fancy: '' };
 
 test('plans varied dishes and respects the limits', () => {
   const pool = [
     recipe(1, 'Beef stew'), recipe(2, 'Beef chilli'), recipe(3, 'Beef pie'), recipe(4, 'Baked salmon'), recipe(5, 'Lentil dal'),
-    recipe(6, 'Potato gratin', { tags: ['Side'] }), recipe(7, 'Satay noodles', { avoid: ['Peanuts'] }), recipe(8, 'Slow lamb', { totalMinutes: 240 }),
+    recipe(6, 'Potato gratin', { suggest: false }), recipe(7, 'Satay noodles', { avoid: ['Peanuts'] }), recipe(8, 'Slow lamb', { totalMinutes: 240 }),
     recipe(9, 'Chicken pie', { lastCooked: '2026-12-26' }),
   ];
   const { items } = choosePlan(pool, { ...answers, maxMinutes: 60 }, { random: () => 0 });
   assert.deepEqual(items.map((i) => i.recipeId).sort(), [1, 4, 5]);
   assert.deepEqual(items.map((i) => i.meals), [2, 2, 1]);
   assert.equal(choosePlan(pool, { ...answers, fancy: 'chicken' }, { random: () => 0 }).items[0].recipeId, 9);
+  const gratin = recipe(10, 'Potato gratin', { tags: ['side', 'dessert', 'cheesy'] });
+  assert.equal(choosePlan([gratin], answers).items[0].recipeId, 10);
   assert.match(choosePlan(pool.slice(0, 1), answers).message, /Only 1/);
   assert.throws(() => choosePlan(pool.slice(5, 7), answers), /None of your saved recipes/);
   assert.equal(mainFood(recipe(1, 'Soup', { ingredients: ['500ml chicken stock', '2 leeks'] })), 'vegetarian');

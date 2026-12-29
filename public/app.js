@@ -154,6 +154,7 @@ function recipeForm(recipe, { warning, existingId, onSave, cancelHref }) {
       data.ingredients = lines(f.get('ingredients'));
       data.steps = lines(f.get('steps'));
       data.tags = f.get('tags').split(',').map((t) => t.trim()).filter(Boolean);
+      data.suggest = f.has('suggest');
       error.textContent = '';
       busy(save, () => onSave(data), (message) => { error.textContent = message; });
     },
@@ -166,7 +167,8 @@ function recipeForm(recipe, { warning, existingId, onSave, cancelHref }) {
     h('label', {}, 'Total minutes', h('input', { name: 'totalMinutes', type: 'number', min: 1, value: recipe.totalMinutes ?? '' }))),
   area('ingredients', 'Ingredients', 'One per line', (recipe.ingredients ?? []).join('\n'), 9),
   area('steps', 'Method', 'One step per line', (recipe.steps ?? []).join('\n'), 9),
-  h('label', {}, 'Tags', h('span', { class: 'hint' }, 'Separate with commas, e.g. quick, freezer-friendly. Tag sides and puddings “side” or “dessert” to keep them out of meal plans.'), h('input', { name: 'tags', value: (recipe.tags ?? []).join(', ') })),
+  h('label', {}, 'Tags', h('span', { class: 'hint' }, 'Separate with commas, e.g. quick, freezer-friendly, cheesy'), h('input', { name: 'tags', value: (recipe.tags ?? []).join(', ') })),
+  h('div', { class: 'ticks' }, h('label', {}, h('input', { type: 'checkbox', name: 'suggest', checked: recipe.suggest !== false }), 'Suggest in meal plans')),
   area('description', 'Description', '', recipe.description ?? '', 3),
   h('label', {}, 'Recipe link', h('input', { name: 'sourceUrl', type: 'url', value: recipe.sourceUrl ?? '' })),
   h('label', {}, 'Photo link', h('input', { name: 'imageUrl', type: 'url', value: recipe.imageUrl ?? '' })),
@@ -295,12 +297,34 @@ async function recipePage(id) {
     },
   }, h('h2', {}, 'Your notes'), notes, h('div', { class: 'row' }, saveNotes));
 
-  const facts = [recipe.servings && `Serves ${recipe.servings}`, duration(recipe.totalMinutes), ...recipe.tags].filter(Boolean).join(' · ');
+  const tagList = h('ul', { class: 'tags', 'aria-label': 'Tags' });
+  const tagInput = h('input', { 'aria-label': 'Add a tag', placeholder: 'Add a tag', required: true });
+  const addTag = h('button', {}, 'Add');
+  const saveTags = (control, tags) => busy(control, async () => { recipe = await api('PATCH', `/recipes/${id}`, { tags }); drawTags(); });
+  const drawTags = () => tagList.replaceChildren(...recipe.tags.map((tag) => h('li', {}, tag, h('button', {
+    type: 'button', class: 'link', 'aria-label': `Remove tag ${tag}`,
+    onclick: (e) => saveTags(e.currentTarget, recipe.tags.filter((t) => t !== tag)),
+  }, '×'))));
+  drawTags();
+  const tagForm = h('form', {
+    class: 'inline',
+    onsubmit: (e) => {
+      e.preventDefault();
+      const has = (list, tag) => list.some((t) => t.toLowerCase() === tag.toLowerCase());
+      const tags = [...recipe.tags];
+      for (const tag of tagInput.value.split(',').map((t) => t.trim()).filter(Boolean)) if (!has(tags, tag)) tags.push(tag);
+      saveTags(addTag, tags).then(() => { tagInput.value = ''; });
+    },
+  }, tagInput, addTag);
+
+  const facts = [recipe.servings && `Serves ${recipe.servings}`, duration(recipe.totalMinutes), !recipe.suggest && 'Not suggested in meal plans'].filter(Boolean).join(' · ');
   return () => show(recipe.title,
     h('div', { class: 'hero' }, photo(recipe), h('div', { class: 'hero-text' },
       h('h1', {}, recipe.title),
       facts && h('p', { class: 'meta' }, facts),
       made,
+      tagList,
+      tagForm,
       recipe.avoid.length > 0 && h('p', { class: 'error' }, `Contains foods you avoid: ${recipe.avoid.join(', ')}`),
       recipe.description && h('p', {}, recipe.description),
       h('div', { class: 'row' }, favourite, h('a', { class: 'button', href: `#/edit/${id}` }, 'Edit')),

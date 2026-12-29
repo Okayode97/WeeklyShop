@@ -1,4 +1,8 @@
 import test from 'node:test';
+import { mkdtempSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { DatabaseSync } from 'node:sqlite';
 import assert from 'node:assert/strict';
 import { openStore, InputError } from '../src/db.js';
 import { createApp } from '../src/server.js';
@@ -105,4 +109,22 @@ test('saves, edits, logs and deletes through the API', async (t) => {
 
   assert.equal((await call('DELETE', path))[0], 200);
   assert.equal((await call('GET', path))[0], 404);
+});
+
+test('upgrades a library saved by the first version without losing anything', (t) => {
+  const dir = mkdtempSync(join(tmpdir(), 'recipes-'));
+  t.after(() => rmSync(dir, { recursive: true }));
+  const path = join(dir, 'old.db');
+  const first = openStore(path);
+  first.create({ title: 'Gratin', tags: ['side', 'cheesy'], notes: 'Extra gruyere' });
+  first.close();
+  const old = new DatabaseSync(path);
+  old.exec('ALTER TABLE recipes DROP COLUMN suggest');
+  old.close();
+
+  const store = openStore(path);
+  const [recipe] = store.list();
+  assert.deepEqual([recipe.title, recipe.tags, recipe.notes, recipe.suggest], ['Gratin', ['side', 'cheesy'], 'Extra gruyere', true]);
+  assert.equal(store.update(recipe.id, { suggest: false }).suggest, false);
+  store.close();
 });

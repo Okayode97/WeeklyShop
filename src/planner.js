@@ -6,7 +6,6 @@ const FOODS = [
   ['fish', /\b(?:fish|salmon|tuna|cod|haddock|mackerel|sardines?|trout|sea ?bass|prawns?|shrimp|mussels?|squid)\b/],
   ['beans and lentils', /\b(?:lentils?|dal|dhal|chickpeas?|(?:kidney|black|butter|cannellini|haricot|pinto) beans?)\b/], ['tofu', /\btofu\b/],
 ];
-const NOT_A_MEAL = /^(?:sides?|side dish|desserts?|puddings?|snacks?|breakfasts?|drinks?|sauces?|baking)$/i;
 
 /** The food a dish is built around, used to avoid three beef dinners in a row. */
 export function mainFood(recipe) {
@@ -17,8 +16,6 @@ export function mainFood(recipe) {
   }
   return 'vegetarian';
 }
-
-const isMeal = (recipe) => !recipe.tags.some((t) => NOT_A_MEAL.test(t));
 
 function whole(value, min, max, label) {
   const n = Number(value);
@@ -44,8 +41,8 @@ export function readAnswers(input) {
 export function choosePlan(recipes, answers, { recentIds = [], random = Math.random } = {}) {
   const meals = answers.weeks * answers.mealsPerWeek;
   const wanted = Math.min(answers.dishes, meals);
-  const pool = recipes.filter((r) => isMeal(r) && !r.avoid.length && !(answers.maxMinutes && r.totalMinutes > answers.maxMinutes));
-  if (!pool.length) throw new InputError('None of your saved recipes fit. Add more recipes, allow more cooking time, or check your foods to avoid.');
+  const pool = recipes.filter((r) => r.suggest && !r.avoid.length && !(answers.maxMinutes && r.totalMinutes > answers.maxMinutes));
+  if (!pool.length) throw new InputError('None of your saved recipes fit. Add more recipes, allow more cooking time, or check your foods to avoid and which recipes are set to be suggested.');
 
   const words = answers.fancy.toLowerCase().split(/[\s,]+/).filter((w) => w.length > 2 && !['and', 'the', 'with', 'some', 'something'].includes(w));
   const scored = pool.map((r) => {

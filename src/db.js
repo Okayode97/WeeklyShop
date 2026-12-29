@@ -8,7 +8,7 @@ const LIST_FIELDS = ['ingredients', 'steps', 'tags'];
 const COLUMNS = {
   title: 'title', description: 'description', sourceUrl: 'source_url', imageUrl: 'image_url',
   servings: 'servings', totalMinutes: 'total_minutes', ingredients: 'ingredients',
-  steps: 'steps', tags: 'tags', notes: 'notes', favourite: 'favourite',
+  steps: 'steps', tags: 'tags', notes: 'notes', favourite: 'favourite', suggest: 'suggest',
 };
 
 const SELECT = `
@@ -48,7 +48,7 @@ function cleanRecipe(input) {
     else if (key === 'sourceUrl' || key === 'imageUrl') out[key] = cleanUrl(value);
     else if (key === 'servings') out[key] = cleanNumber(value, 'Servings');
     else if (key === 'totalMinutes') out[key] = cleanNumber(value, 'Time');
-    else if (key === 'favourite') out[key] = value ? 1 : 0;
+    else if (key === 'favourite' || key === 'suggest') out[key] = value ? 1 : 0;
     else out[key] = String(value ?? '').trim();
   }
   return out;
@@ -60,6 +60,7 @@ function toRecipe(row) {
     recipe[key] = LIST_FIELDS.includes(key) ? JSON.parse(row[column]) : row[column];
   }
   recipe.favourite = Boolean(row.favourite);
+  recipe.suggest = Boolean(row.suggest);
   return recipe;
 }
 
@@ -103,6 +104,11 @@ export function openStore(path) {
     );
     CREATE TABLE IF NOT EXISTS settings (key TEXT PRIMARY KEY, value TEXT NOT NULL);
   `);
+
+  // Libraries made before this column existed need it added.
+  if (!db.prepare('PRAGMA table_info(recipes)').all().some((c) => c.name === 'suggest')) {
+    db.exec('ALTER TABLE recipes ADD COLUMN suggest INTEGER NOT NULL DEFAULT 1');
+  }
 
   const store = {
     list: () => db.prepare(`${SELECT} GROUP BY r.id ORDER BY r.id DESC`).all().map(toRecipe),
