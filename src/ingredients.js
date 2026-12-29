@@ -18,7 +18,7 @@ const FILLER = new RegExp(`\\b(?:${[
   'finely', 'roughly', 'coarsely', 'thinly', 'thickly', 'freshly ground', 'freshly', 'fresh', 'chopped', 'sliced', 'diced', 'grated',
   'crushed', 'minced', 'peeled', 'shredded', 'melted', 'softened', 'halved', 'quartered', 'trimmed', 'washed', 'drained', 'rinsed',
   'cooked', 'beaten', 'cubed', 'deseeded', 'large', 'medium-sized', 'medium', 'small', 'level', 'heaped', 'ripe', 'sharp', 'mature',
-  'boneless', 'skinless', 'bone-in', 'skin-on', 'free-range', 'organic', 'good-quality', 'good quality', 'extra', 'hot', 'cold', 'warm',
+  'boneless', 'skinless', 'bone-in', 'skin-on', 'free-range', 'organic', 'good-quality', 'good quality', 'extra[- ]virgin', 'virgin', 'extra', 'hot', 'cold', 'warm',
   'boiling', 'unsweetened', 'low-sodium', 'reduced-salt', 'optional', 'to taste', 'to serve', 'to garnish', 'plus more', 'of your choice',
 ].join('|')})\\b`, 'g');
 
@@ -40,6 +40,8 @@ const DENSITY = [
 
 export const BASICS = 'Cupboard basics: check what you have';
 const AISLES = [
+  ['Fruit and veg', /sugar ?snap|mange ?tout/],
+  [BASICS, /vinegar|red pepper flake/],
   ['Tins, pasta and grains', /coconut milk|butter bean|peanut butter|chopped tomato|tinned|passata|tomato pur|\b(?:pasta|spaghetti|lasagne|lasagna|macaroni|penne|noodle|rice|couscous|quinoa|bulgur|oat|lentil|chickpea|kidney bean|black bean|cannellini|bread|breadcrumb|tortilla|wrap|naan|pitta)s?\b/],
   [BASICS, /\bsalt\b|black pepper|white pepper|\boil\b|vinegar|stock|broth|flour|sugar|baking|yeast|mustard|soy sauce|fish sauce|worcestershire|honey|syrup|jelly|ketchup|mayonnaise|powder|\bdried\b|ground |cumin|paprika|turmeric|cinnamon|nutmeg|oregano|garam masala|cayenne|chilli flake|bay lea|curry paste|\bspice/],
   ['Fruit and veg', /onion|garlic|shallot|leek|potato|carrot|celery|tomato|pepper|courgette|aubergine|mushroom|spinach|kale|cabbage|broccoli|cauliflower|lettuce|rocket|cucumber|avocado|bean|\bpeas?\b|sweetcorn|squash|pumpkin|parsnip|beetroot|ginger|chilli|lemon|lime|orange|apple|banana|berr|mango|parsley|coriander|basil|thyme|rosemary|mint|dill|chive|sage\b|asparagus|fennel|salad/],
@@ -58,6 +60,14 @@ export function singular(text) {
   });
 }
 
+/** Removes bracketed notes, including nested ones like "(200g (7oz))". */
+function withoutBrackets(text) {
+  let before;
+  let s = text;
+  do { before = s; s = s.replace(/\([^()]*\)/g, ' '); } while (s !== before);
+  return s.replace(/\([^)]*$/, ' ').replace(/[()]/g, ' ');
+}
+
 function toNumber(text) {
   return text.trim().split(/\s+/).reduce((sum, part) => {
     const [a, b] = part.split('/').map(Number);
@@ -67,7 +77,7 @@ function toNumber(text) {
 
 function tidyName(text, keepChopped) {
   for (const part of text.replace(/\s+(?:plus|for (?:the|serving|frying|greasing|garnish))\b.*$/, '').split(/,|;| [-–] /)) {
-    let name = part.split(/\s+or\s+/).find((p) => p.trim()) ?? '';
+    let name = part.split(/\s+or\s+|\s+\/\s+/).find((p) => p.trim()) ?? '';
     name = keepChopped ? name : name.replace(FILLER, ' ');
     name = name.replace(/^\s*of\s+/, ' ').replace(/[*.:]+/g, ' ').replace(/\s+/g, ' ').trim().replace(/^(?:and|or|a|an|the)\s+|\s+(?:and|or)$/g, '');
     if (name) return name;
@@ -79,8 +89,8 @@ function tidyName(text, keepChopped) {
 export function parseIngredient(line) {
   const original = String(line).trim();
   if (!original || /:$/.test(original) || /\bpan (?:juices|drippings)\b/i.test(original)) return [];
-  let s = original.toLowerCase().replace(/[½¼¾⅓⅔⅛⅜⅝⅞]/g, (f) => ` ${FRACTIONS[f]}`).replace(/⁄/g, '/')
-    .replace(/\([^)]*\)?/g, ' ').replace(/\s+/g, ' ').trim();
+  let s = withoutBrackets(original.toLowerCase()).replace(/[½¼¾⅓⅔⅛⅜⅝⅞]/g, (f) => ` ${FRACTIONS[f]}`).replace(/⁄/g, '/')
+    .replace(/\s+/g, ' ').trim();
   if (/^(?:[a-z]+ )?salt (?:and|&) .*pepper/.test(s)) {
     return [{ key: 'salt', name: 'salt', kind: 'little', amount: 0 }, { key: 'black pepper', name: 'black pepper', kind: 'little', amount: 0 }];
   }
@@ -105,7 +115,7 @@ export function parseIngredient(line) {
   } else if (counted) {
     amount = toNumber(counted[2] ?? counted[1]);
     kind = '';
-    s = s.slice(counted[0].length).replace(/^(?:(?:large|medium|small|level|heaped|generous|big)\s+)+/, '');
+    s = s.slice(counted[0].length).replace(/^(?:(?:large|medium|small|level|heaped|generous|big|very|tightly|loosely|packed)\s+)+/, '');
   }
   const unit = packs ? null : UNITS.find((u) => u.re.test(s));
   if (unit) {
@@ -131,6 +141,7 @@ export function parseIngredient(line) {
   const trailing = kind === '' && /^(.+) (clove|stick|stalk|sprig)$/.exec(key);
   if (trailing) { key = trailing[1]; kind = trailing[2] === 'stalk' ? 'stick' : trailing[2]; }
   if (kind === 'stick' && /butter/.test(key)) { kind = 'g'; amount *= 113; }
+  if (/ shrimp$/.test(key)) key = key.replace(/shrimp$/, 'prawn');
   const same = SAME[key];
   return [{ key: same ?? key, name: same ?? (trailing ? key : name), kind, amount: kind === 'little' ? 0 : amount }];
 }

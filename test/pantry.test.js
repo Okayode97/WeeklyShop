@@ -9,7 +9,7 @@ test('matches what you have to what a recipe needs', () => {
   for (const [have, need] of [
     ['onions', '2 onions, chopped'], ['red onion', '1 onion'], ['Chicken', '4 chicken thighs'], ['chicken', '1 whole chicken'], ['prawns', '165g raw peeled jumbo king prawns'],
     ['noodles', '2 x 60g nests of medium egg noodles'], ['edamame', '160g frozen edamame beans'], ['mince', '400g beef mince'], ['beef', '400g beef mince'],
-    ['tinned tomatoes', '2 x 400g tins chopped tomatoes'], ['pasta', '400g dried spaghetti'], ['peppers', '1 red pepper'], ['cheese', '75g mature cheddar'], ['2 eggs', '1 egg'],
+    ['tinned tomatoes', '2 x 400g tins chopped tomatoes'], ['pasta', '400g dried spaghetti'], ['peppers', '1 red pepper'], ['cheese', '75g mature cheddar'], ['2 eggs', '1 egg'], ['ginger', '1 tsp ginger puree'], ['prawns', '500g jumbo shrimp'],
   ]) assert.ok(check(have, need), `${have} should cover ${need}`);
   for (const [have, need] of [
     ['potatoes', '2 sweet potatoes'], ['sweet potato', '500g potatoes'], ['milk', '1 tin coconut milk'], ['onion', '4 spring onions'], ['butter', '2 tbsp peanut butter'], ['eggs', '200g egg noodles'],

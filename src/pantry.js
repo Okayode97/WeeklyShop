@@ -11,7 +11,7 @@ const KINDS = {
   cheese: ['cheddar', 'mozzarella', 'red leicester'],
 };
 
-const tidy = (key) => key.replace(STATE, ' ').replace(/\s+/g, ' ').trim() || key;
+const tidy = (key) => key.replace(/^(garlic|ginger) (?:pur[ée]e|paste|granule)$/, '$1').replace(STATE, ' ').replace(/\s+/g, ' ').trim() || key;
 
 /** Turns what someone typed ("2 red onions") into the name to match on ("red onion"). */
 export function pantryKey(text) {

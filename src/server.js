@@ -7,6 +7,7 @@ import { fileURLToPath } from 'node:url';
 import { InputError, openStore } from './db.js';
 import { checkFolder, makeBackup, suggestedFolder } from './backup.js';
 import { ALLERGEN_OPTIONS, conflicts } from './diet.js';
+import { discover } from './discover.js';
 import { importFromText, importFromUrl } from './importer.js';
 import { buildShoppingList } from './ingredients.js';
 import { pantryKey, whatCanIMake } from './pantry.js';
@@ -57,7 +58,10 @@ function checkCaller(req) {
 const isThisComputer = (req) => ['127.0.0.1', '::1', '::ffff:127.0.0.1'].includes(req.socket.remoteAddress);
 const localDate = (d) => [d.getFullYear(), d.getMonth() + 1, d.getDate()].map((n) => String(n).padStart(2, '0')).join('-');
 
-export function createApp(store, { importUrl = importFromUrl } = {}) {
+export function createApp(store, { importUrl = importFromUrl, discoverOptions = {} } = {}) {
+  // Repeating a search within the hour reuses the answer instead of reading the sites again.
+  let lastSearch = { key: '', at: 0, answer: null };
+
   const found = (value) => { if (!value) throw new HttpError(404, 'Not found.'); return value; };
 
   const withAvoid = (recipe, diet = store.diet()) => ({ ...recipe, avoid: conflicts(recipe, diet) });
@@ -190,6 +194,18 @@ export function createApp(store, { importUrl = importFromUrl } = {}) {
         }
         if (items.length > 200) throw new InputError('That is too many items.');
         return whatCanIMake(allRecipes(), store.saveSetting('pantry', items));
+      }
+      case 'POST /api/discover': {
+        await readJson(req);
+        const items = store.setting('pantry', []);
+        const diet = store.diet();
+        const key = JSON.stringify([items, diet, store.list().map((r) => r.sourceUrl)]);
+        if (key !== lastSearch.key || Date.now() - lastSearch.at > 3600e3) {
+          const answer = discover(items, { addAvoid: (r) => withAvoid(r, diet), isSaved: (link) => Boolean(store.findBySource(link)), ...discoverOptions });
+          lastSearch = { key, at: Date.now(), answer };
+          answer.catch(() => { lastSearch = { key: '', at: 0, answer: null }; });
+        }
+        return lastSearch.answer;
       }
       case 'GET /api/backup': return backupInfo(req);
       case 'PUT /api/backup': {

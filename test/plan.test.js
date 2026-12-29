@@ -33,6 +33,11 @@ test('reads real-world ingredient lines', () => {
     'thumb-sized piece of ginger': 'ginger|little|0',
     '2 x 60g nests of medium egg noodles': 'egg noodle|g|120',
     '2 salmon fillets': 'salmon fillet||2',
+    '200g / 7oz prawns (small (peeled, about 20))': 'prawn|g|200',
+    '1 avocado ((large), sliced)': 'avocado||1',
+    '500g jumbo shrimp': 'jumbo prawn|g|500',
+    '1 cup coriander / cilantro leaves': 'coriander|ml|240',
+    '2 tbsp extra-virgin olive oil': 'olive oil|spoon|30',
     'Sauce:': '',
     'Remaining pan juices (from the roasting pan)': '',
     '200ml boiling water': '',
@@ -55,6 +60,7 @@ test('adds up, scales and groups the shopping list', () => {
   assert.equal(find('chopped tomato').amount, '1 × 400g tin');
   assert.equal(find('mystery thing').aisle, 'Other');
   assert.equal(find('black pepper').amount, '');
+  assert.equal(buildShoppingList([{ title: 'D', scale: 1, ingredients: ['100g sugar snap peas'] }])[0].aisle, 'Fruit and veg');
 });
 
 test('spots allergens and disliked foods without common false alarms', () => {

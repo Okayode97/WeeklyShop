@@ -14,7 +14,7 @@ A personal recipe library that remembers what you cook. It runs on your own comp
 - Shows what you have been eating: main foods, fruit and veg, and what is missing
 - Marks allergens and foods you avoid, and leaves them out of plans
 
-Planned: new recipe suggestions.
+Planned: suggestions based on what you have not eaten lately.
 
 Allergen marking looks for words in the ingredients and can miss things. Always check the recipe and the packets.
 
@@ -63,6 +63,12 @@ The laptop must stay on and awake. Its address can change from time to time, so 
 | Instagram, Facebook | Not readable by apps. Copy the caption and use "Paste text". |
 
 You always see the result before it is saved.
+
+## Finding recipes online
+
+**What can I make?** can look online for recipes that suit the food you have. It searches three sites that allow it (RecipeTin Eats, The Mediterranean Dish and Taming Twins), reads up to four recipes from each, and links to the original. It only runs when you press the button, and nothing is saved until you check it.
+
+Please check a site's `robots.txt` and terms before adding it to `src/discover.js`. Imported recipes belong to their authors, so keep them for your own use.
 
 ## Your data
 

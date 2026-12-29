@@ -176,7 +176,7 @@ function recipeForm(recipe, { warning, existingId, onSave, cancelHref }) {
   h('div', { class: 'row' }, save, h('a', { class: 'button', href: cancelHref }, 'Cancel')));
 }
 
-function addPage() {
+function addPage(link) {
   const body = h('div');
   const review = (result) => {
     body.replaceChildren(recipeForm(result.recipe, {
@@ -221,7 +221,13 @@ function addPage() {
     },
   }, label));
   body.append(modes['From a link']());
-  return () => show('Add recipe', h('div', { class: 'stack' }, h('h1', {}, 'Add a recipe'), h('div', { class: 'chips' }, chips), body));
+  return () => {
+    show('Add recipe', h('div', { class: 'stack' }, h('h1', {}, 'Add a recipe'), h('div', { class: 'chips' }, chips), body));
+    if (!link) return;
+    // A form can only be submitted once it is on the page.
+    body.querySelector('input').value = link;
+    body.querySelector('form').requestSubmit();
+  };
 }
 
 async function editPage(id) {
@@ -553,7 +559,10 @@ async function pantryPage() {
   const results = h('div', { class: 'stack' });
   const input = h('input', { 'aria-label': 'Add what you have', placeholder: 'e.g. chicken, onions, rice', required: true, autocomplete: 'off' });
   const add = h('button', { class: 'primary' }, 'Add');
-  const change = (control, body) => busy(control, async () => { data = await api('PATCH', '/pantry', body); draw(); });
+  const change = (control, body) => busy(control, async () => { data = await api('PATCH', '/pantry', body); online = null; draw(); });
+
+  let online = null;
+  const dishName = (r) => (r.url ? h('a', { href: r.url, target: '_blank', rel: 'noopener noreferrer' }, r.title) : h('a', { href: `#/recipe/${r.id}` }, r.title));
 
   function dish(r) {
     const buy = h('button', { type: 'button', onclick: () => busy(buy, async () => {
@@ -561,12 +570,12 @@ async function pantryPage() {
       toast('Added to your shopping list, under “Also”');
     }) }, r.missing.length === 1 ? 'Add it to my shopping list' : 'Add these to my shopping list');
     return h('li', { class: 'dish' },
-      h('h3', {}, h('a', { href: `#/recipe/${r.id}` }, r.title)),
-      h('p', { class: 'meta' }, [duration(r.totalMinutes), madeText(r)].filter(Boolean).join(' · ')),
+      h('h3', {}, dishName(r)),
+      h('p', { class: 'meta' }, [duration(r.totalMinutes), r.url ? `From ${r.site}` : madeText(r)].filter(Boolean).join(' · ')),
       h('p', {}, h('strong', {}, 'Uses: '), r.uses.join(', ')),
       r.missing.length > 0 && h('p', {}, h('strong', {}, 'To buy: '), r.missing.map((m) => m.name).join(', ')),
       r.basics.length > 0 && h('p', { class: 'meta' }, `Assumes you have: ${r.basics.join(', ')}`),
-      r.missing.length > 0 && plans.length > 0 && h('div', {}, buy));
+      h('div', { class: 'row' }, r.url && h('a', { class: 'button', href: `#/add/${encodeURIComponent(r.url)}` }, 'Check and save'), r.missing.length > 0 && plans.length > 0 && buy));
   }
 
   function draw() {
@@ -580,6 +589,18 @@ async function pantryPage() {
 
     if (!data.items.length) { results.replaceChildren(); return; }
     const group = (title, list) => list.length > 0 && h('section', { class: 'stack' }, h('h2', {}, title), h('ul', { class: 'dishes' }, list.map(dish)));
+    const lookStatus = h('p', { role: 'status', class: 'hint' });
+    const look = h('button', { type: 'button', class: 'primary', onclick: () => {
+      lookStatus.textContent = 'Reading recipe websites…';
+      const asked = data.items.join();
+      busy(look, async () => {
+        const found = await api('POST', '/discover', {});
+        if (asked !== data.items.join()) return; // the list changed while waiting
+        online = found;
+        draw();
+        [...results.querySelectorAll('h2')].at(-1).scrollIntoView({ block: 'start' });
+      }, (message) => { lookStatus.textContent = message; });
+    } }, online ? 'Look again' : 'Look online for me');
     const search = `https://www.google.com/search?q=${encodeURIComponent(`recipe with ${data.items.slice(0, 6).join(', ')}`)}`;
     results.replaceChildren(...[
       group('You can make these now', data.results.filter((r) => !r.missing.length)),
@@ -589,8 +610,14 @@ async function pantryPage() {
       h('p', { class: 'hint' }, 'This checks which ingredients you have, not how much of each.'),
       data.leftOut > 0 && h('p', { class: 'hint' }, `${data.leftOut} ${data.leftOut === 1 ? 'recipe was' : 'recipes were'} left out because of your foods to avoid.`),
       h('section', { class: 'panel' }, h('h2', {}, 'Find something new'),
-        h('p', {}, `Search the web for recipes using ${data.items.length > 6 ? 'the first six things on your list' : 'what you have'}. When you find one you like, copy its link and add it here.`),
-        h('div', { class: 'row' }, h('a', { class: 'button', href: search, target: '_blank', rel: 'noopener noreferrer' }, 'Search the web'), h('a', { href: '#/add' }, 'Add a recipe from a link'))),
+        h('p', {}, 'WeeklyShop can read a few recipe websites and pick out what suits the food you have. It takes up to half a minute.'),
+        h('div', { class: 'row' }, look), lookStatus,
+        h('p', { class: 'hint' }, 'Or ', h('a', { href: search, target: '_blank', rel: 'noopener noreferrer' }, 'search the web yourself'), ' and ', h('a', { href: '#/add' }, 'add what you find from its link'), '.')),
+      online && h('section', { class: 'stack' }, h('h2', {}, 'Found online'),
+        online.results.length ? h('ul', { class: 'dishes' }, online.results.map(dish)) : h('p', { class: 'empty' }, 'Nothing suitable turned up this time. Try adding or removing an ingredient.'),
+        h('p', { class: 'hint' }, [`Searched for “${online.terms.join('” and “')}” and read ${online.read} recipes.`,
+          online.leftOut > 0 && `${online.leftOut} left out because of your foods to avoid.`,
+          online.failed.length > 0 && `Could not read ${online.failed.join(' or ')}.`].filter(Boolean).join(' '))),
     ].filter(Boolean));
   }
   draw();
@@ -681,7 +708,7 @@ async function route(moveFocus = true) {
   const [, page = '', id] = location.hash.split('/');
   let render;
   try {
-    if (page === 'add') render = addPage();
+    if (page === 'add') render = addPage(id && decodeURIComponent(id));
     else if (page === 'edit') render = await editPage(id);
     else if (page === 'recipe') render = await recipePage(id);
     else if (page === 'plan') render = await planPage(id);
