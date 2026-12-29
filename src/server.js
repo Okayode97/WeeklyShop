@@ -173,7 +173,9 @@ if (process.argv[1] === fileURLToPath(import.meta.url)) {
   const store = openStore(process.env.WEEKLYSHOP_DB || fileURLToPath(new URL('../data/weeklyshop.db', import.meta.url)));
   const server = createApp(store);
   server.on('error', (error) => {
-    if (error.code === 'EADDRINUSE') {
+    if (error.code === 'EADDRINUSE' && phone) {
+      console.log('PHONE ACCESS IS NOT ON: WeeklyShop is already running in another window.\nClose that window, then start this one again.');
+    } else if (error.code === 'EADDRINUSE') {
       console.log(`Port ${port} is already in use. WeeklyShop may already be running: ${url}`);
       open();
     } else console.error(error);
