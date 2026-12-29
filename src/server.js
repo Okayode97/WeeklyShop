@@ -170,12 +170,21 @@ if (process.argv[1] === fileURLToPath(import.meta.url)) {
       spawn('cmd', ['/c', 'start', '', url], { detached: true, stdio: 'ignore' }).unref();
     }
   };
+  // Windows lets a phone-access copy start alongside a normal one, which is confusing, so check first.
+  const alreadyRunning = await new Promise((resolve) => {
+    const socket = net.connect(port, '127.0.0.1');
+    socket.setTimeout(1000, () => { socket.destroy(); resolve(false); });
+    socket.on('connect', () => { socket.destroy(); resolve(true); });
+    socket.on('error', () => resolve(false));
+  });
+  if (phone && alreadyRunning) {
+    console.log('WeeklyShop is already running in another window.\nTo turn on phone access, close that window and then start this one again.');
+    process.exit(1);
+  }
   const store = openStore(process.env.WEEKLYSHOP_DB || fileURLToPath(new URL('../data/weeklyshop.db', import.meta.url)));
   const server = createApp(store);
   server.on('error', (error) => {
-    if (error.code === 'EADDRINUSE' && phone) {
-      console.log('PHONE ACCESS IS NOT ON: WeeklyShop is already running in another window.\nClose that window, then start this one again.');
-    } else if (error.code === 'EADDRINUSE') {
+    if (error.code === 'EADDRINUSE') {
       console.log(`Port ${port} is already in use. WeeklyShop may already be running: ${url}`);
       open();
     } else console.error(error);
