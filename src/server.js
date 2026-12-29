@@ -9,6 +9,7 @@ import { checkFolder, makeBackup, suggestedFolder } from './backup.js';
 import { ALLERGEN_OPTIONS, conflicts } from './diet.js';
 import { importFromText, importFromUrl } from './importer.js';
 import { buildShoppingList } from './ingredients.js';
+import { pantryKey, whatCanIMake } from './pantry.js';
 import { choosePlan, readAnswers, varietyTip } from './planner.js';
 import { summariseVariety } from './variety.js';
 
@@ -177,6 +178,18 @@ export function createApp(store, { importUrl = importFromUrl } = {}) {
         const now = new Date();
         const from = new Date(now.getFullYear(), now.getMonth(), now.getDate() - days + 1);
         return summariseVariety(store.cooksBetween(localDate(from), localDate(now)), allRecipes(), store.diet());
+      }
+      case 'GET /api/pantry': return whatCanIMake(allRecipes(), store.setting('pantry', []));
+      case 'PATCH /api/pantry': {
+        const { add, remove, clear } = await readJson(req);
+        let items = clear ? [] : store.setting('pantry', []);
+        if (remove) items = items.filter((i) => i !== remove);
+        for (const text of Array.isArray(add) ? add : []) {
+          const name = String(text).trim().slice(0, 60);
+          if (name && !items.some((i) => pantryKey(i) === pantryKey(name))) items = [...items, name];
+        }
+        if (items.length > 200) throw new InputError('That is too many items.');
+        return whatCanIMake(allRecipes(), store.saveSetting('pantry', items));
       }
       case 'GET /api/backup': return backupInfo(req);
       case 'PUT /api/backup': {

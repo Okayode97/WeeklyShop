@@ -127,7 +127,7 @@ async function libraryPage() {
 
   return () => {
     show('WeeklyShop',
-      h('h1', {}, 'Your recipes'),
+      h('div', { class: 'heading' }, h('h1', {}, 'Your recipes'), h('a', { class: 'button', href: '#/pantry' }, 'What can I make?')),
       h('div', { class: 'tools' },
         h('input', { type: 'search', value: view.query, placeholder: 'Search by name, ingredient or tag', 'aria-label': 'Search recipes', oninput: (e) => { view.query = e.target.value; draw(); } }),
         h('select', { 'aria-label': 'Sort recipes', onchange: (e) => { view.sort = e.target.value; draw(); } },
@@ -546,6 +546,63 @@ async function planPage(id) {
   return () => show('Plan and shop', summary, h('div', { class: 'plan' }, dishes, shop));
 }
 
+// ---------- What can I make? ----------
+async function pantryPage() {
+  let [data, plans] = await Promise.all([api('GET', '/pantry'), api('GET', '/plans')]);
+  const chips = h('div', { class: 'stack' });
+  const results = h('div', { class: 'stack' });
+  const input = h('input', { 'aria-label': 'Add what you have', placeholder: 'e.g. chicken, onions, rice', required: true, autocomplete: 'off' });
+  const add = h('button', { class: 'primary' }, 'Add');
+  const change = (control, body) => busy(control, async () => { data = await api('PATCH', '/pantry', body); draw(); });
+
+  function dish(r) {
+    const buy = h('button', { type: 'button', onclick: () => busy(buy, async () => {
+      for (const m of r.missing) await api('PATCH', `/plans/${plans[0].id}`, { addExtra: `${[m.amount, m.name].filter(Boolean).join(' ')} (for ${r.title})` });
+      toast('Added to your shopping list, under “Also”');
+    }) }, r.missing.length === 1 ? 'Add it to my shopping list' : 'Add these to my shopping list');
+    return h('li', { class: 'dish' },
+      h('h3', {}, h('a', { href: `#/recipe/${r.id}` }, r.title)),
+      h('p', { class: 'meta' }, [duration(r.totalMinutes), madeText(r)].filter(Boolean).join(' · ')),
+      h('p', {}, h('strong', {}, 'Uses: '), r.uses.join(', ')),
+      r.missing.length > 0 && h('p', {}, h('strong', {}, 'To buy: '), r.missing.map((m) => m.name).join(', ')),
+      r.basics.length > 0 && h('p', { class: 'meta' }, `Assumes you have: ${r.basics.join(', ')}`),
+      r.missing.length > 0 && plans.length > 0 && h('div', {}, buy));
+  }
+
+  function draw() {
+    chips.replaceChildren(...[
+      data.items.length > 0 && h('ul', { class: 'tags', 'aria-label': 'What you have' }, data.items.map((name) => h('li', {}, name,
+        h('button', { type: 'button', class: 'link', 'aria-label': `Remove ${name}`, onclick: (e) => change(e.currentTarget, { remove: name }) }, '×')))),
+      data.items.length > 0 && h('div', {}, h('button', { type: 'button', class: 'link', onclick: (e) => change(e.currentTarget, { clear: true }) }, 'Clear the list')),
+      data.ideas.length > 0 && h('div', {}, h('p', { class: 'hint' }, 'Used in your recipes. Tap any you have:'),
+        h('div', { class: 'chips ideas' }, data.ideas.map((name) => h('button', { type: 'button', onclick: (e) => change(e.currentTarget, { add: [name] }) }, `+ ${name}`)))),
+    ].filter(Boolean));
+
+    if (!data.items.length) { results.replaceChildren(); return; }
+    const group = (title, list) => list.length > 0 && h('section', { class: 'stack' }, h('h2', {}, title), h('ul', { class: 'dishes' }, list.map(dish)));
+    const search = `https://www.google.com/search?q=${encodeURIComponent(`recipe with ${data.items.slice(0, 6).join(', ')}`)}`;
+    results.replaceChildren(...[
+      group('You can make these now', data.results.filter((r) => !r.missing.length)),
+      group('You only need a few things', data.results.filter((r) => r.missing.length > 0 && r.missing.length <= 3)),
+      group('These need a bigger shop', data.results.filter((r) => r.missing.length > 3)),
+      !data.results.length && h('p', { class: 'empty' }, 'None of your saved recipes use these yet. Try searching the web below.'),
+      h('p', { class: 'hint' }, 'This checks which ingredients you have, not how much of each.'),
+      data.leftOut > 0 && h('p', { class: 'hint' }, `${data.leftOut} ${data.leftOut === 1 ? 'recipe was' : 'recipes were'} left out because of your foods to avoid.`),
+      h('section', { class: 'panel' }, h('h2', {}, 'Find something new'),
+        h('p', {}, `Search the web for recipes using ${data.items.length > 6 ? 'the first six things on your list' : 'what you have'}. When you find one you like, copy its link and add it here.`),
+        h('div', { class: 'row' }, h('a', { class: 'button', href: search, target: '_blank', rel: 'noopener noreferrer' }, 'Search the web'), h('a', { href: '#/add' }, 'Add a recipe from a link'))),
+    ].filter(Boolean));
+  }
+  draw();
+  return () => show('What can I make?', h('div', { class: 'stack' }, h('h1', {}, 'What can I make?'),
+    h('form', { class: 'panel', onsubmit: (e) => {
+      e.preventDefault();
+      const names = input.value.split(/[,\n]/);
+      change(add, { add: names }).then(() => { input.value = ''; input.focus(); });
+    } }, h('label', {}, 'What have you got?', h('span', { class: 'hint' }, 'Separate with commas. No need to list oil, salt, flour or spices.'), input), h('div', { class: 'row' }, add), chips),
+    results));
+}
+
 // ---------- Variety ----------
 async function varietyPage() {
   const periods = [[28, 'Last 4 weeks'], [91, 'Last 3 months'], [365, 'Last year']];
@@ -629,6 +686,7 @@ async function route(moveFocus = true) {
     else if (page === 'recipe') render = await recipePage(id);
     else if (page === 'plan') render = await planPage(id);
     else if (page === 'avoid') render = await avoidPage();
+    else if (page === 'pantry') render = await pantryPage();
     else if (page === 'variety') render = await varietyPage();
     else if (page === 'backup') render = await backupPage();
     else render = await libraryPage();

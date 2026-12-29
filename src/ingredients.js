@@ -38,7 +38,7 @@ const DENSITY = [
   [/flour/, 0.53], [/^butter$/, 0.95], [/sugar/, 0.85], [/\brice\b/, 0.8], [/cheddar|parmesan|gruyere|mozzarella/, 0.42], [/\boats?\b/, 0.4],
 ];
 
-const BASICS = 'Cupboard basics: check what you have';
+export const BASICS = 'Cupboard basics: check what you have';
 const AISLES = [
   ['Tins, pasta and grains', /coconut milk|butter bean|peanut butter|chopped tomato|tinned|passata|tomato pur|\b(?:pasta|spaghetti|lasagne|lasagna|macaroni|penne|noodle|rice|couscous|quinoa|bulgur|oat|lentil|chickpea|kidney bean|black bean|cannellini|bread|breadcrumb|tortilla|wrap|naan|pitta)s?\b/],
   [BASICS, /\bsalt\b|black pepper|white pepper|\boil\b|vinegar|stock|broth|flour|sugar|baking|yeast|mustard|soy sauce|fish sauce|worcestershire|honey|syrup|jelly|ketchup|mayonnaise|powder|\bdried\b|ground |cumin|paprika|turmeric|cinnamon|nutmeg|oregano|garam masala|cayenne|chilli flake|bay lea|curry paste|\bspice/],

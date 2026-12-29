@@ -9,6 +9,7 @@ A personal recipe library that remembers what you cook. It runs on your own comp
 - Logs each time you make something, and sorts by what you haven't made for longest
 - Plans one or two weeks of meals from your recipes, favouring what you haven't had lately
 - Builds a shopping list with amounts scaled to the people eating, converted to metric and grouped by aisle
+- Suggests what you can make from the ingredients you have, and what you would need to buy
 - Lets you add sides to a planned dish without counting them as extra meals
 - Shows what you have been eating: main foods, fruit and veg, and what is missing
 - Marks allergens and foods you avoid, and leaves them out of plans
