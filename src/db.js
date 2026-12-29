@@ -63,6 +63,10 @@ function toRecipe(row) {
   return recipe;
 }
 
+const toPlan = (row) => ({
+  id: row.id, answers: JSON.parse(row.answers), items: JSON.parse(row.items), extras: JSON.parse(row.extras), ticked: JSON.parse(row.ticked),
+});
+
 export function openStore(path) {
   if (path !== ':memory:') mkdirSync(dirname(path), { recursive: true });
   const db = new DatabaseSync(path);
@@ -90,6 +94,14 @@ export function openStore(path) {
       comment TEXT NOT NULL DEFAULT ''
     );
     CREATE INDEX IF NOT EXISTS cooks_by_recipe ON cooks(recipe_id, cooked_on);
+    CREATE TABLE IF NOT EXISTS plans (
+      id INTEGER PRIMARY KEY,
+      answers TEXT NOT NULL,
+      items TEXT NOT NULL,
+      extras TEXT NOT NULL DEFAULT '[]',
+      ticked TEXT NOT NULL DEFAULT '[]'
+    );
+    CREATE TABLE IF NOT EXISTS settings (key TEXT PRIMARY KEY, value TEXT NOT NULL);
   `);
 
   const store = {
@@ -141,6 +153,38 @@ export function openStore(path) {
     },
 
     removeCook: (id) => db.prepare('DELETE FROM cooks WHERE id = ?').run(id).changes > 0,
+
+    diet() {
+      const row = db.prepare("SELECT value FROM settings WHERE key = 'diet'").get();
+      return row ? JSON.parse(row.value) : { allergens: [], avoid: [] };
+    },
+
+    saveDiet({ allergens, avoid }) {
+      const diet = { allergens: cleanList(allergens), avoid: [...new Set(cleanList(avoid))] };
+      db.prepare("INSERT INTO settings (key, value) VALUES ('diet', ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value").run(JSON.stringify(diet));
+      return diet;
+    },
+
+    plans: () => db.prepare('SELECT * FROM plans ORDER BY id DESC').all().map(toPlan),
+
+    getPlan(id) {
+      const row = db.prepare('SELECT * FROM plans WHERE id = ?').get(id);
+      return row ? toPlan(row) : null;
+    },
+
+    createPlan(answers, items) {
+      const { lastInsertRowid } = db.prepare('INSERT INTO plans (answers, items) VALUES (?, ?)').run(JSON.stringify(answers), JSON.stringify(items));
+      return store.getPlan(Number(lastInsertRowid));
+    },
+
+    updatePlan(id, changes) {
+      for (const key of ['items', 'extras', 'ticked']) {
+        if (key in changes) db.prepare(`UPDATE plans SET ${key} = ? WHERE id = ?`).run(JSON.stringify(changes[key]), id);
+      }
+      return store.getPlan(id);
+    },
+
+    removePlan: (id) => db.prepare('DELETE FROM plans WHERE id = ?').run(id).changes > 0,
     close: () => db.close(),
   };
   return store;

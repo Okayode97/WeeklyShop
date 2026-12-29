@@ -7,8 +7,13 @@ A personal recipe library that remembers what you cook. It runs on your own comp
 - Imports recipes from a web link, a pasted caption, or by hand
 - Keeps your own notes and favourites with each recipe
 - Logs each time you make something, and sorts by what you haven't made for longest
+- Plans one or two weeks of meals from your recipes, favouring what you haven't had lately
+- Builds a shopping list with amounts scaled to the people eating, converted to metric and grouped by aisle
+- Marks allergens and foods you avoid, and leaves them out of plans
 
-Planned: weekly and fortnightly meal plans with a shopping list, a food-variety view, and new recipe suggestions.
+Planned: a food-variety view and new recipe suggestions.
+
+Allergen marking looks for words in the ingredients and can miss things. Always check the recipe and the packets.
 
 ## Run it
 

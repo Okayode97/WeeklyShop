@@ -24,6 +24,11 @@ main:focus { outline: none; }
 
 .bar { display: flex; align-items: center; justify-content: space-between; padding: .7rem clamp(1rem, 4vw, 2.5rem); background: var(--surface); border-bottom: 1px solid var(--line); }
 .brand { display: flex; align-items: center; gap: .6rem; font-weight: 700; font-size: 1.1rem; color: var(--ink); text-decoration: none; }
+.bar { flex-wrap: wrap; gap: .5rem 1.5rem; }
+nav { display: flex; gap: .25rem; margin-right: auto; }
+nav a { padding: .5rem .75rem; border-radius: .6rem; color: var(--ink); text-decoration: none; }
+nav a:hover { background: var(--bg); }
+nav [aria-current] { background: var(--leaf); font-weight: 600; }
 main { max-width: 68rem; margin: 0 auto; padding: 1.75rem clamp(1rem, 4vw, 2.5rem) 5rem; }
 
 .button, button { display: inline-flex; align-items: center; justify-content: center; min-height: 2.75rem; padding: .5rem 1.1rem; border: 1px solid var(--line); border-radius: .6rem; background: var(--surface); color: var(--ink); font: inherit; font-weight: 600; text-decoration: none; cursor: pointer; }
@@ -85,4 +90,24 @@ textarea { resize: vertical; }
   .hero { grid-template-columns: 1fr 1fr; }
   .columns { grid-template-columns: 2fr 3fr; }
 }
+.ticks { display: grid; grid-template-columns: repeat(auto-fill, minmax(13rem, 1fr)); gap: .25rem 1rem; margin: 0; padding: 0; border: 0; }
+.ticks legend { margin-bottom: .5rem; padding: 0; font-weight: 600; }
+.ticks label { grid-template-columns: auto 1fr; align-items: center; gap: .6rem; min-height: 2.5rem; font-weight: 400; cursor: pointer; }
+.ticks input { width: 1.2rem; min-height: 0; height: 1.2rem; margin: 0; accent-color: var(--brand); }
+.dishes { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: minmax(0, 1fr); gap: .75rem; }
+.dish { display: grid; gap: .6rem; padding: 1rem 1.2rem; border: 1px solid var(--line); border-radius: .9rem; background: var(--surface); }
+.dish h3 { margin: 0; font-size: 1.05rem; line-height: 1.3; }
+.dish .row label { min-width: 0; grid-template-columns: auto minmax(0, auto); align-items: center; font-weight: 400; }
+.dish select { width: auto; max-width: 100%; }
+.plan { display: grid; grid-template-columns: minmax(0, 1fr); gap: 2rem; align-items: start; margin-top: 1.5rem; }
+.plan > section { display: grid; grid-template-columns: minmax(0, 1fr); gap: 1rem; }
+.shop h3 { margin: 1rem 0 0; font-size: 1rem; color: var(--brand); }
+.shop .checks li { display: grid; grid-template-columns: 1fr auto; align-items: start; }
+.shop .checks b { font-weight: 600; }
+.shop [aria-pressed=true] { background: var(--leaf); }
+.shop .from { display: none; }
+.shop.show-from .from { display: block; grid-column: 1 / -1; padding: 0 0 .5rem 1.95rem; font-size: .92rem; color: var(--muted); overflow-wrap: anywhere; }
+.inline { display: grid; grid-template-columns: 1fr auto; gap: .6rem; }
+@media (min-width: 60rem) { .plan { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+@media (max-width: 45rem) { nav { order: 3; width: 100%; justify-content: space-between; } nav a { padding: .5rem; font-size: .95rem; } }
 @media (max-width: 30rem) { .tools { grid-template-columns: 1fr; } .grid { grid-template-columns: 1fr; } }

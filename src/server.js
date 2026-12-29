@@ -5,7 +5,10 @@ import { spawn } from 'node:child_process';
 import { readFile } from 'node:fs/promises';
 import { fileURLToPath } from 'node:url';
 import { InputError, openStore } from './db.js';
+import { ALLERGEN_OPTIONS, conflicts } from './diet.js';
 import { importFromText, importFromUrl } from './importer.js';
+import { buildShoppingList } from './ingredients.js';
+import { choosePlan, readAnswers, varietyTip } from './planner.js';
 
 const PUBLIC = new URL('../public/', import.meta.url);
 const FILES = {
@@ -51,18 +54,83 @@ function checkCaller(req) {
 export function createApp(store, { importUrl = importFromUrl } = {}) {
   const found = (value) => { if (!value) throw new HttpError(404, 'Not found.'); return value; };
 
+  const withAvoid = (recipe, diet = store.diet()) => ({ ...recipe, avoid: conflicts(recipe, diet) });
+  const allRecipes = () => { const diet = store.diet(); return store.list().map((r) => withAvoid(r, diet)); };
+
+  /** A saved plan plus everything worked out from the recipes as they are now. */
+  function fullPlan(plan) {
+    const recipes = new Map(allRecipes().map((r) => [r.id, r]));
+    const items = plan.items.filter((i) => recipes.has(i.recipeId)).map(({ recipeId, meals }) => {
+      const recipe = recipes.get(recipeId);
+      const portions = meals * plan.answers.people;
+      return { recipeId, meals, portions, scale: recipe.servings ? portions / recipe.servings : 1, recipe };
+    });
+    return {
+      ...plan,
+      items: items.map(({ recipe, ...item }) => ({
+        ...item, title: recipe.title, servings: recipe.servings, totalMinutes: recipe.totalMinutes, lastCooked: recipe.lastCooked, avoid: recipe.avoid,
+      })),
+      tip: varietyTip(items.map((i) => i.recipe)),
+      shopping: buildShoppingList(items.map(({ recipe, scale }) => ({ title: recipe.title, ingredients: recipe.ingredients, scale }))),
+    };
+  }
+
+  function changePlan(plan, input) {
+    const changes = {};
+    if ('items' in input) {
+      if (!Array.isArray(input.items) || input.items.length > 28) throw new InputError('That plan is not valid.');
+      changes.items = input.items.map((i) => {
+        const item = { recipeId: Number(i?.recipeId), meals: Number(i?.meals) };
+        if (!Number.isInteger(item.meals) || item.meals < 1 || item.meals > 28) throw new InputError('Meals must be between 1 and 28.');
+        if (!Number.isInteger(item.recipeId) || !store.get(item.recipeId)) throw new InputError('That recipe no longer exists.');
+        return item;
+      });
+    }
+    if ('addExtra' in input) {
+      const extra = String(input.addExtra).trim().slice(0, 100);
+      if (!extra) throw new InputError('Type something to add.');
+      changes.extras = [...new Set([...plan.extras, extra])];
+    }
+    if ('removeExtra' in input) changes.extras = plan.extras.filter((e) => e !== input.removeExtra);
+    // One tick at a time, so two people shopping from two phones don't undo each other.
+    if (input.tick) {
+      const key = String(input.tick.key).slice(0, 300);
+      changes.ticked = plan.ticked.filter((k) => k !== key).concat(input.tick.on ? [key] : []);
+    }
+    return store.updatePlan(plan.id, changes);
+  }
+
   async function api(req, path) {
     const { method } = req;
     const route = `${method} ${path.replace(/\/\d+(?=\/|$)/g, '/:id')}`;
     const id = Number(/\/(\d+)(?:\/|$)/.exec(path)?.[1]);
     switch (route) {
-      case 'GET /api/recipes': return store.list();
+      case 'GET /api/recipes': return allRecipes();
       case 'POST /api/recipes': return store.create(await readJson(req));
-      case 'GET /api/recipes/:id': return found(store.get(id));
-      case 'PATCH /api/recipes/:id': return found(store.update(id, await readJson(req)));
+      case 'GET /api/recipes/:id': return withAvoid(found(store.get(id)));
+      case 'PATCH /api/recipes/:id': return withAvoid(found(store.update(id, await readJson(req))));
       case 'DELETE /api/recipes/:id': found(store.remove(id)); return { ok: true };
-      case 'POST /api/recipes/:id/cooks': return found(store.addCook(id, await readJson(req)));
+      case 'POST /api/recipes/:id/cooks': return withAvoid(found(store.addCook(id, await readJson(req))));
       case 'DELETE /api/cooks/:id': found(store.removeCook(id)); return { ok: true };
+      case 'GET /api/diet': return { ...store.diet(), options: ALLERGEN_OPTIONS };
+      case 'PUT /api/diet': {
+        const diet = await readJson(req);
+        if (!Array.isArray(diet.allergens) || !diet.allergens.every((a) => ALLERGEN_OPTIONS.some((o) => o.id === a))) throw new InputError('Unknown allergen.');
+        return { ...store.saveDiet(diet), options: ALLERGEN_OPTIONS };
+      }
+      case 'GET /api/plans': return store.plans().map((p) => ({ id: p.id, answers: p.answers }));
+      case 'POST /api/plans': {
+        const answers = readAnswers(await readJson(req));
+        const recentIds = store.plans()[0]?.items.map((i) => i.recipeId);
+        const { items, message } = choosePlan(allRecipes(), answers, { recentIds });
+        return { ...fullPlan(store.createPlan(answers, items)), message };
+      }
+      case 'GET /api/plans/:id': return fullPlan(found(store.getPlan(id)));
+      case 'PATCH /api/plans/:id': {
+        const changes = await readJson(req);
+        return fullPlan(changePlan(found(store.getPlan(id)), changes));
+      }
+      case 'DELETE /api/plans/:id': found(store.removePlan(id)); return { ok: true };
       case 'POST /api/import': {
         const { url, text } = await readJson(req);
         const result = url ? await importUrl(url) : importFromText(text);

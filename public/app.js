@@ -111,7 +111,8 @@ async function libraryPage() {
         h('div', { class: 'card-body' },
           h('h2', {}, r.title),
           h('p', { class: 'meta' }, [duration(r.totalMinutes), r.favourite && 'Favourite'].filter(Boolean).join(' · ')),
-          h('p', { class: 'meta' }, madeText(r)))))))
+          h('p', { class: 'meta' }, madeText(r)),
+          r.avoid.length > 0 && h('p', { class: 'error' }, `Contains: ${r.avoid.join(', ')}`))))))
       : h('p', { class: 'empty' }, 'No recipes match. Try a different search or filter.'));
   };
 
@@ -165,7 +166,7 @@ function recipeForm(recipe, { warning, existingId, onSave, cancelHref }) {
     h('label', {}, 'Total minutes', h('input', { name: 'totalMinutes', type: 'number', min: 1, value: recipe.totalMinutes ?? '' }))),
   area('ingredients', 'Ingredients', 'One per line', (recipe.ingredients ?? []).join('\n'), 9),
   area('steps', 'Method', 'One step per line', (recipe.steps ?? []).join('\n'), 9),
-  h('label', {}, 'Tags', h('span', { class: 'hint' }, 'Separate with commas, e.g. fish, quick, freezer-friendly'), h('input', { name: 'tags', value: (recipe.tags ?? []).join(', ') })),
+  h('label', {}, 'Tags', h('span', { class: 'hint' }, 'Separate with commas, e.g. quick, freezer-friendly. Tag sides and puddings “side” or “dessert” to keep them out of meal plans.'), h('input', { name: 'tags', value: (recipe.tags ?? []).join(', ') })),
   area('description', 'Description', '', recipe.description ?? '', 3),
   h('label', {}, 'Recipe link', h('input', { name: 'sourceUrl', type: 'url', value: recipe.sourceUrl ?? '' })),
   h('label', {}, 'Photo link', h('input', { name: 'imageUrl', type: 'url', value: recipe.imageUrl ?? '' })),
@@ -300,6 +301,7 @@ async function recipePage(id) {
       h('h1', {}, recipe.title),
       facts && h('p', { class: 'meta' }, facts),
       made,
+      recipe.avoid.length > 0 && h('p', { class: 'error' }, `Contains foods you avoid: ${recipe.avoid.join(', ')}`),
       recipe.description && h('p', {}, recipe.description),
       h('div', { class: 'row' }, favourite, h('a', { class: 'button', href: `#/edit/${id}` }, 'Edit')),
       recipe.sourceUrl && h('a', { href: recipe.sourceUrl, target: '_blank', rel: 'noopener noreferrer' }, `Original at ${new URL(recipe.sourceUrl).hostname.replace(/^www\./, '')}`))),
@@ -319,6 +321,179 @@ async function recipePage(id) {
     }, 'Delete recipe'))));
 }
 
+// ---------- Foods to avoid ----------
+async function avoidPage() {
+  const diet = await api('GET', '/diet');
+  const error = h('p', { class: 'error', role: 'alert' });
+  const save = h('button', { class: 'primary' }, 'Save');
+  return () => show('Foods to avoid', h('div', { class: 'stack' },
+    h('h1', {}, 'Foods to avoid'),
+    h('p', {}, 'Recipes containing these are marked, and left out when a meal plan is made. You can change this at any time.'),
+    h('form', {
+      class: 'panel',
+      onsubmit: (e) => {
+        e.preventDefault();
+        const f = new FormData(e.target);
+        error.textContent = '';
+        busy(save, async () => {
+          await api('PUT', '/diet', { allergens: f.getAll('allergens'), avoid: f.get('avoid').split(/[,\n]/) });
+          toast('Foods to avoid saved');
+        }, (message) => { error.textContent = message; });
+      },
+    },
+    h('fieldset', { class: 'ticks' }, h('legend', {}, 'Allergies'), diet.options.map((o) => h('label', {},
+      h('input', { type: 'checkbox', name: 'allergens', value: o.id, checked: diet.allergens.includes(o.id) }), o.label))),
+    h('label', {}, 'Anything else you avoid or dislike', h('span', { class: 'hint' }, 'Separate with commas, e.g. mushrooms, olives'),
+      h('textarea', { name: 'avoid', rows: 3, value: diet.avoid.join(', ') })),
+    h('p', { class: 'notice' }, 'This looks for words in the ingredients, so it can miss things. If someone has an allergy, always check the recipe and the packets.'),
+    error, h('div', { class: 'row' }, save))));
+}
+
+// ---------- Plan and shop ----------
+function nextMonday() {
+  const d = new Date();
+  d.setDate(d.getDate() + ((8 - d.getDay()) % 7));
+  return [d.getFullYear(), d.getMonth() + 1, d.getDate()].map((n) => String(n).padStart(2, '0')).join('-');
+}
+
+function planQuestions(last) {
+  const a = { weeks: 1, people: 2, mealsPerWeek: 5, dishes: 3, maxMinutes: '', ...last };
+  const error = h('p', { class: 'error', role: 'alert' });
+  const button = h('button', { class: 'primary' }, 'Make my plan');
+  const number = (name, label, hint, max) => h('label', {}, label, h('span', { class: 'hint' }, hint), h('input', { type: 'number', name, min: 1, max, required: true, value: a[name] }));
+  const choice = (name, label, hint, options) => h('label', {}, label, h('span', { class: 'hint' }, hint), h('select', { name },
+    options.map(([value, text]) => h('option', { value, selected: String(a[name] ?? '') === String(value) }, text))));
+  return () => show('New plan', h('div', { class: 'stack' }, h('h1', {}, 'Plan your meals'), h('form', {
+    class: 'panel',
+    onsubmit: (e) => {
+      e.preventDefault();
+      error.textContent = '';
+      busy(button, async () => {
+        const plan = await api('POST', '/plans', Object.fromEntries(new FormData(e.target)));
+        if (plan.message) toast(plan.message);
+        location.hash = `#/plan/${plan.id}`;
+      }, (message) => { error.textContent = message; });
+    },
+  },
+  h('div', { class: 'pair' },
+    choice('weeks', 'Shopping for', 'One shop covers', [[1, 'One week'], [2, 'Two weeks']]),
+    h('label', {}, 'Starting', h('span', { class: 'hint' }, 'First day of eating'), h('input', { type: 'date', name: 'startOn', value: nextMonday(), required: true }))),
+  h('div', { class: 'pair' },
+    number('mealsPerWeek', 'Meals a week', 'To cover from this plan', 14),
+    number('people', 'People', 'Eating each meal', 20)),
+  h('div', { class: 'pair' },
+    number('dishes', 'Different dishes', 'More dishes, more cooking', 14),
+    choice('maxMinutes', 'Longest cooking time', 'For any one dish', [['', 'Any'], [30, '30 minutes'], [45, '45 minutes'], [60, '1 hour'], [90, '1½ hours']])),
+  h('label', {}, 'Anything you fancy or need to use up?', h('span', { class: 'hint' }, 'Optional, e.g. salmon, spinach'), h('input', { name: 'fancy' })),
+  error, h('div', { class: 'row' }, button, h('a', { href: '#/avoid' }, 'Edit foods to avoid')))));
+}
+
+async function planPage(id) {
+  const plans = await api('GET', '/plans');
+  if (id === 'new' || !plans.length) return planQuestions(plans[0]?.answers);
+  const planId = id || plans[0].id;
+  let [plan, recipes] = await Promise.all([api('GET', `/plans/${planId}`), api('GET', '/recipes')]);
+  recipes = recipes.sort((a, b) => a.title.localeCompare(b.title));
+
+  const summary = h('div', { class: 'stack' });
+  const dishes = h('section');
+  const shop = h('section', { class: 'shop' });
+  const change = (control, body) => busy(control, async () => { plan = await api('PATCH', `/plans/${planId}`, body); draw(); });
+  const items = () => plan.items.map(({ recipeId, meals }) => ({ recipeId, meals }));
+  const mealWord = (n) => (n === 1 ? 'meal' : 'meals');
+
+  function amountText(item) {
+    if (!item.servings) return 'This recipe does not say how many it serves, so amounts are for one full batch.';
+    const batch = item.scale === 1 ? 'one full batch' : item.scale === 0.5 ? 'half the recipe' : `${Number(item.scale.toFixed(2))} × the recipe`;
+    return `Cook ${item.portions} portions: ${batch} (it serves ${item.servings}).`;
+  }
+
+  function drawDishes() {
+    const picker = (label, selected, onPick) => h('select', { 'aria-label': label, onchange: (e) => e.target.value && onPick(e.target, Number(e.target.value)) },
+      selected ? null : h('option', { value: '' }, 'Add another dish…'),
+      recipes.map((r) => h('option', { value: r.id, selected: r.id === selected }, r.avoid.length ? `${r.title} (contains ${r.avoid.join(', ')})` : r.title)));
+    dishes.replaceChildren(
+      h('h2', {}, 'What to cook'),
+      h('ul', { class: 'dishes' }, plan.items.map((item, index) => {
+        const edit = (control, part) => change(control, { items: items().map((x, n) => (n === index ? { ...x, ...part } : x)) });
+        const made = h('button', { type: 'button', onclick: () => busy(made, async () => {
+          await api('POST', `/recipes/${item.recipeId}/cooks`, { cookedOn: today() });
+          plan = await api('GET', `/plans/${planId}`);
+          draw();
+          toast('Added to your cooking log');
+        }) }, 'I made this');
+        return h('li', { class: 'dish' },
+          h('h3', {}, h('a', { href: `#/recipe/${item.recipeId}` }, item.title)),
+          h('p', { class: 'meta' }, [duration(item.totalMinutes), madeText(item)].filter(Boolean).join(' · ')),
+          item.avoid.length > 0 && h('p', { class: 'error' }, `Contains: ${item.avoid.join(', ')}`),
+          h('p', {}, amountText(item)),
+          h('div', { class: 'row' },
+            h('label', {}, 'Covers', h('select', { onchange: (e) => edit(e.target, { meals: Number(e.target.value) }) },
+              Array.from({ length: Math.max(14, item.meals) }, (_, n) => h('option', { value: n + 1, selected: n + 1 === item.meals }, `${n + 1} ${mealWord(n + 1)}`)))),
+            h('label', {}, 'Swap', picker(`Swap ${item.title}`, item.recipeId, (control, recipeId) => edit(control, { recipeId })))),
+          h('div', { class: 'row' },
+            item.lastCooked === today() ? h('span', { class: 'made' }, 'Made today') : made,
+            h('button', { type: 'button', class: 'link', 'aria-label': `Remove ${item.title}`, onclick: (e) => change(e.currentTarget, { items: items().filter((_, n) => n !== index) }) }, 'Remove')));
+      })),
+      h('div', {}, picker('Add another dish', null, (control, recipeId) => change(control, { items: [...items(), { recipeId, meals: 1 }] }))),
+      h('p', { class: 'hint' }, 'Cooking ahead? Chill leftovers quickly, and freeze any portions you won’t eat within two days.'));
+  }
+
+  function tickRow(key, amount, name, ...rest) {
+    return h('li', {}, h('label', {}, h('input', {
+      type: 'checkbox', checked: plan.ticked.includes(key),
+      onchange: (e) => {
+        const box = e.target;
+        busy(box, async () => { plan = await api('PATCH', `/plans/${planId}`, { tick: { key, on: box.checked } }); },
+          (message) => { box.checked = !box.checked; toast(message); });
+      },
+    }), h('span', {}, amount && h('b', {}, `${amount} `), name)), ...rest);
+  }
+
+  function drawShop() {
+    const extra = h('input', { 'aria-label': 'Add something else to buy', placeholder: 'e.g. milk, washing-up liquid', required: true });
+    const add = h('button', {}, 'Add');
+    const sources = h('button', {
+      type: 'button', 'aria-pressed': String(shop.classList.contains('show-from')),
+      onclick: () => sources.setAttribute('aria-pressed', String(shop.classList.toggle('show-from'))),
+    }, 'Show which recipe each item is for');
+    const text = () => [...plan.shopping.flatMap((g) => ['', g.aisle, ...g.items.map((i) => `- ${[i.amount, i.name].filter(Boolean).join(' ')}`)]),
+      ...(plan.extras.length ? ['', 'Also', ...plan.extras.map((e) => `- ${e}`)] : [])].join('\n').trim();
+    shop.replaceChildren(
+      h('h2', {}, 'Shopping list'),
+      plan.shopping.length ? h('div', {}, sources) : h('p', { class: 'meta' }, 'Add a dish to see what to buy.'),
+      ...plan.shopping.map((group) => h('div', {}, h('h3', {}, group.aisle), h('ul', { class: 'checks' }, group.items.map((item) => tickRow(item.key, item.amount, item.name,
+        h('div', { class: 'from' }, item.from.map((line) => h('p', {}, line)))))))),
+      h('div', {}, h('h3', {}, 'Also'), h('ul', { class: 'checks' }, plan.extras.map((name) => tickRow(`extra:${name}`, '', name,
+        h('button', { type: 'button', class: 'link', 'aria-label': `Remove ${name}`, onclick: (e) => change(e.currentTarget, { removeExtra: name }) }, 'Remove'))))),
+      h('form', { class: 'inline', onsubmit: (e) => { e.preventDefault(); change(add, { addExtra: extra.value }); } }, extra, add),
+      // Browsers only allow copying on the computer itself, not over plain Wi-Fi.
+      navigator.clipboard ? h('div', {}, h('button', { type: 'button', onclick: (e) => busy(e.currentTarget, async () => { await navigator.clipboard.writeText(text()); toast('Shopping list copied'); }) }, 'Copy list')) : '');
+  }
+
+  function draw() {
+    const { answers } = plan;
+    const covered = plan.items.reduce((sum, i) => sum + i.meals, 0);
+    const target = answers.weeks * answers.mealsPerWeek;
+    const older = plans.filter((p) => p.id !== plan.id);
+    summary.replaceChildren(
+      h('h1', {}, `${answers.weeks === 2 ? 'Two weeks' : 'Week'} from ${formatDate(answers.startOn)}`),
+      h('p', {}, `${covered} of ${target} ${mealWord(target)} covered for ${answers.people} ${answers.people === 1 ? 'person' : 'people'}.`),
+      plan.tip ? h('p', { class: 'notice' }, plan.tip) : '',
+      h('div', { class: 'row' }, h('a', { class: 'button', href: '#/plan/new' }, 'Make a new plan'),
+        h('button', { type: 'button', class: 'link', onclick: (e) => {
+          if (!confirm('Delete this plan and its shopping list? Your recipes are kept.')) return;
+          busy(e.currentTarget, async () => { await api('DELETE', `/plans/${planId}`); toast('Plan deleted'); if (id) location.hash = '#/plan'; else route(); });
+        } }, 'Delete plan'),
+        older.length > 0 && h('select', { 'aria-label': 'Open another plan', onchange: (e) => { if (e.target.value) location.hash = `#/plan/${e.target.value}`; } },
+          h('option', { value: '' }, 'Other plans…'), older.map((p) => h('option', { value: p.id }, `From ${formatDate(p.answers.startOn)}`)))));
+    drawDishes();
+    drawShop();
+  }
+  draw();
+  return () => show('Plan and shop', summary, h('div', { class: 'plan' }, dishes, shop));
+}
+
 // ---------- Routing ----------
 let navigation = 0;
 async function route(moveFocus = true) {
@@ -329,6 +504,8 @@ async function route(moveFocus = true) {
     if (page === 'add') render = addPage();
     else if (page === 'edit') render = await editPage(id);
     else if (page === 'recipe') render = await recipePage(id);
+    else if (page === 'plan') render = await planPage(id);
+    else if (page === 'avoid') render = await avoidPage();
     else render = await libraryPage();
   } catch (error) {
     render = () => show('WeeklyShop', h('div', { class: 'empty' }, h('h1', {}, 'That did not load'), h('p', {}, error.message), h('a', { class: 'button', href: '#/' }, 'Back to your recipes')));
@@ -336,6 +513,8 @@ async function route(moveFocus = true) {
   // Ignore a slow page if the user has already moved on.
   if (current !== navigation) return;
   render();
+  const section = ['plan', 'avoid'].includes(page) ? `#/${page}` : '#/';
+  document.querySelectorAll('nav a').forEach((a) => (a.getAttribute('href') === section ? a.setAttribute('aria-current', 'page') : a.removeAttribute('aria-current')));
   if (moveFocus) main.focus({ preventScroll: true });
 }
 window.addEventListener('hashchange', () => route());
