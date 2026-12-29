@@ -63,6 +63,17 @@ test('imports from video sites and explains failures', async () => {
   await assert.rejects(importFromUrl('file:///c:/x'), InputError);
 });
 
+test('warns when a page points elsewhere for the method', async () => {
+  const warningFor = async (...steps) => (await importFromUrl('https://e.com/r', async () => ({
+    status: 200, url: 'https://e.com/r', text: page({ '@type': 'Recipe', name: 'X', recipeIngredient: ['1 egg'], recipeInstructions: steps }),
+  }))).warning;
+  assert.match(await warningFor('Find the recipe!For the full recipe, head to page 162 of ONE.'), /method looks incomplete/);
+  assert.match(await warningFor('Click here for the method.'), /method looks incomplete/);
+  assert.equal(await warningFor('Boil the egg for 6 minutes.'), '');
+  assert.equal(await warningFor('Heat the oven.', 'Turn the heat to low.', 'Watch the video for tips on folding.'), '');
+  assert.match(await warningFor(), /did not include the steps/);
+});
+
 test('refuses private network addresses', async () => {
   for (const a of ['127.0.0.1', '192.168.1.1', '10.0.0.5', '172.20.0.1', '169.254.169.254', '::1', 'fe80::1', 'fd00::1', '::ffff:127.0.0.1', '2002:7f00:1::']) {
     assert.equal(isPublicAddress(a), false, a);

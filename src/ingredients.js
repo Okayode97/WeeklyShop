@@ -121,6 +121,9 @@ export function parseIngredient(line) {
     }
   }
 
+  // "piece of ginger" and "nests of egg noodles" are bought as ginger and egg noodles.
+  s = s.replace(/^\s*(?:thumb[- ]sized?\s+)?(?:(?:pieces?|nests?)\s+(?:of\s+)?|(?:chunks?|lumps?|thumbs?|blocks?|balls?)\s+of\s+)(?=\S)/, '');
+
   const name = tidyName(s, /tin$/.test(kind));
   if (!name) return [{ key: original.toLowerCase(), name: original, kind: 'little', amount: 0 }];
   let key = singular(name);

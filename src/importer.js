@@ -21,6 +21,13 @@ function tiktokCaption(html) {
   } catch { return ''; }
 }
 
+/** Some sites publish "head to page 162 of the book" where the method should be. */
+function isPlaceholderMethod(steps) {
+  const text = steps.join(' ');
+  return steps.length > 0 && steps.length <= 2 && text.length < 200
+    && /\b(?:full (?:recipe|method|instructions)|find the recipe|(?:head|go) (?:over )?to (?:page|the|our|my)|(?:on|see|turn to) page \d|click (?:here|the link)|link in (?:my |the )?bio|(?:see|visit|watch) (?:the |our |my )?(?:website|book|video|link)|(?:log|sign) ?in to)\b/i.test(text);
+}
+
 function normalise(input) {
   let url;
   const text = String(input ?? '').trim();
@@ -81,7 +88,11 @@ export async function importFromUrl(input, fetchPage = realFetch) {
   const recipe = recipeFromHtml(page.text, url.href);
   if (recipe) {
     const missing = [!recipe.ingredients.length && 'ingredients', !recipe.steps.length && 'steps'].filter(Boolean);
-    return { recipe: { ...base, ...recipe }, warning: missing.length ? `The page did not include the ${missing.join(' or ')}. Please add them below.` : '' };
+    const warnings = [
+      missing.length && `The page did not include the ${missing.join(' or ')}. Please add them below.`,
+      isPlaceholderMethod(recipe.steps) && 'The method looks incomplete: the page points somewhere else for the full recipe. Please check the method below and replace it if needed.',
+    ].filter(Boolean);
+    return { recipe: { ...base, ...recipe }, warning: warnings.join(' ') };
   }
   const title = metaContent(page.text, 'og:title') || plain(/<title[^>]*>([\s\S]*?)<\/title>/i.exec(page.text)?.[1]);
   return { recipe: { ...base, title }, warning: `No recipe data was found on that page. Fill it in below. ${PASTE}` };
