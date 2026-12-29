@@ -92,7 +92,8 @@ export function openStore(path) {
       id INTEGER PRIMARY KEY,
       recipe_id INTEGER NOT NULL REFERENCES recipes(id) ON DELETE CASCADE,
       cooked_on TEXT NOT NULL,
-      comment TEXT NOT NULL DEFAULT ''
+      comment TEXT NOT NULL DEFAULT '',
+      side INTEGER NOT NULL DEFAULT 0
     );
     CREATE INDEX IF NOT EXISTS cooks_by_recipe ON cooks(recipe_id, cooked_on);
     CREATE TABLE IF NOT EXISTS plans (
@@ -105,9 +106,11 @@ export function openStore(path) {
     CREATE TABLE IF NOT EXISTS settings (key TEXT PRIMARY KEY, value TEXT NOT NULL);
   `);
 
-  // Libraries made before this column existed need it added.
-  if (!db.prepare('PRAGMA table_info(recipes)').all().some((c) => c.name === 'suggest')) {
-    db.exec('ALTER TABLE recipes ADD COLUMN suggest INTEGER NOT NULL DEFAULT 1');
+  // Libraries made before these columns existed need them added.
+  for (const [table, column, fallback] of [['recipes', 'suggest', 1], ['cooks', 'side', 0]]) {
+    if (!db.prepare(`PRAGMA table_info(${table})`).all().some((c) => c.name === column)) {
+      db.exec(`ALTER TABLE ${table} ADD COLUMN ${column} INTEGER NOT NULL DEFAULT ${fallback}`);
+    }
   }
 
   const store = {
@@ -117,7 +120,7 @@ export function openStore(path) {
       const row = db.prepare(`${SELECT} WHERE r.id = ? GROUP BY r.id`).get(id);
       if (!row) return null;
       const cooks = db.prepare(
-        'SELECT id, cooked_on AS cookedOn, comment FROM cooks WHERE recipe_id = ? ORDER BY cooked_on DESC, id DESC',
+        'SELECT id, cooked_on AS cookedOn, comment, side FROM cooks WHERE recipe_id = ? ORDER BY cooked_on DESC, id DESC',
       ).all(id);
       return { ...toRecipe(row), cooks };
     },
@@ -147,28 +150,44 @@ export function openStore(path) {
 
     remove: (id) => db.prepare('DELETE FROM recipes WHERE id = ?').run(id).changes > 0,
 
-    addCook(recipeId, { cookedOn, comment }) {
+    addCook(recipeId, { cookedOn, comment, side }) {
       const valid = /^\d{4}-\d{2}-\d{2}$/.test(cookedOn ?? '')
         && !Number.isNaN(Date.parse(cookedOn))
         && new Date(cookedOn).toISOString().startsWith(cookedOn);
       if (!valid) throw new InputError('Please choose a valid date.');
       if (!store.get(recipeId)) return null;
-      db.prepare('INSERT INTO cooks (recipe_id, cooked_on, comment) VALUES (?, ?, ?)')
-        .run(recipeId, cookedOn, String(comment ?? '').trim());
+      db.prepare('INSERT INTO cooks (recipe_id, cooked_on, comment, side) VALUES (?, ?, ?, ?)')
+        .run(recipeId, cookedOn, String(comment ?? '').trim(), side ? 1 : 0);
       return store.get(recipeId);
     },
 
     removeCook: (id) => db.prepare('DELETE FROM cooks WHERE id = ?').run(id).changes > 0,
 
-    diet() {
-      const row = db.prepare("SELECT value FROM settings WHERE key = 'diet'").get();
-      return row ? JSON.parse(row.value) : { allergens: [], avoid: [] };
+    cooksBetween: (from, to) => db.prepare(
+      'SELECT recipe_id AS recipeId, side FROM cooks WHERE cooked_on BETWEEN ? AND ?',
+    ).all(from, to),
+
+    /** Copies the whole library to a new file, then opens the copy to prove it reads back. */
+    backupTo(file) {
+      db.prepare('VACUUM INTO ?').run(file);
+      const copy = new DatabaseSync(file, { readOnly: true });
+      try { return copy.prepare('SELECT COUNT(*) AS n FROM recipes').get().n; } finally { copy.close(); }
     },
 
+    setting(key, fallback) {
+      const row = db.prepare('SELECT value FROM settings WHERE key = ?').get(key);
+      return row ? JSON.parse(row.value) : fallback;
+    },
+
+    saveSetting(key, value) {
+      db.prepare('INSERT INTO settings (key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value').run(key, JSON.stringify(value));
+      return value;
+    },
+
+    diet: () => store.setting('diet', { allergens: [], avoid: [] }),
+
     saveDiet({ allergens, avoid }) {
-      const diet = { allergens: cleanList(allergens), avoid: [...new Set(cleanList(avoid))] };
-      db.prepare("INSERT INTO settings (key, value) VALUES ('diet', ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value").run(JSON.stringify(diet));
-      return diet;
+      return store.saveSetting('diet', { allergens: cleanList(allergens), avoid: [...new Set(cleanList(avoid))] });
     },
 
     plans: () => db.prepare('SELECT * FROM plans ORDER BY id DESC').all().map(toPlan),

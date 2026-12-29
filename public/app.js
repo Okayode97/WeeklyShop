@@ -246,7 +246,7 @@ async function recipePage(id) {
     made.textContent = recipe.timesCooked ? `${madeText(recipe)} · made ${recipe.timesCooked} ${recipe.timesCooked === 1 ? 'time' : 'times'}` : 'Not made yet';
     log.replaceChildren(recipe.cooks.length
       ? h('ul', { class: 'log' }, recipe.cooks.map((c) => h('li', {},
-        h('span', {}, h('strong', {}, formatDate(c.cookedOn)), c.comment && `: ${c.comment}`),
+        h('span', {}, h('strong', {}, formatDate(c.cookedOn)), c.side > 0 && ' (as a side)', c.comment && `: ${c.comment}`),
         h('button', {
           type: 'button', class: 'link', 'aria-label': `Remove entry for ${formatDate(c.cookedOn)}`,
           onclick: (e) => busy(e.currentTarget, async () => {
@@ -423,13 +423,36 @@ async function planPage(id) {
   const dishes = h('section');
   const shop = h('section', { class: 'shop' });
   const change = (control, body) => busy(control, async () => { plan = await api('PATCH', `/plans/${planId}`, body); draw(); });
-  const items = () => plan.items.map(({ recipeId, meals }) => ({ recipeId, meals }));
+  const plainSide = ({ recipeId, name }) => (name ? { name } : { recipeId });
+  const items = () => plan.items.map(({ recipeId, meals, sides }) => ({ recipeId, meals, sides: sides.map(plainSide) }));
   const mealWord = (n) => (n === 1 ? 'meal' : 'meals');
 
   function amountText(item) {
     if (!item.servings) return 'This recipe does not say how many it serves, so amounts are for one full batch.';
     const batch = item.scale === 1 ? 'one full batch' : item.scale === 0.5 ? 'half the recipe' : `${Number(item.scale.toFixed(2))} × the recipe`;
     return `Cook ${item.portions} portions: ${batch} (it serves ${item.servings}).`;
+  }
+
+  function sidesPart(item, edit) {
+    const input = h('input', { 'aria-label': `Add a side to ${item.title}`, placeholder: 'e.g. green salad, or a saved recipe', required: true });
+    input.setAttribute('list', 'side-ideas');
+    const add = h('button', {}, 'Add side');
+    const sides = item.sides.map(plainSide);
+    return [
+      item.sides.length > 0 && h('ul', { class: 'sides', 'aria-label': `Sides with ${item.title}` }, item.sides.map((side, n) => h('li', {},
+        h('span', {}, 'With ', side.recipeId ? h('a', { href: `#/recipe/${side.recipeId}` }, side.title) : side.title,
+          side.avoid.length > 0 && h('span', { class: 'error' }, ` Contains: ${side.avoid.join(', ')}`)),
+        h('button', { type: 'button', class: 'link', 'aria-label': `Remove ${side.title}`, onclick: (e) => edit(e.currentTarget, { sides: sides.filter((_, x) => x !== n) }) }, 'Remove')))),
+      h('form', {
+        class: 'inline',
+        onsubmit: (e) => {
+          e.preventDefault();
+          const text = input.value.trim();
+          const saved = recipes.find((r) => r.title.toLowerCase() === text.toLowerCase());
+          edit(add, { sides: [...sides, saved ? { recipeId: saved.id } : { name: text }] });
+        },
+      }, input, add),
+    ];
   }
 
   function drawDishes() {
@@ -442,6 +465,9 @@ async function planPage(id) {
         const edit = (control, part) => change(control, { items: items().map((x, n) => (n === index ? { ...x, ...part } : x)) });
         const made = h('button', { type: 'button', onclick: () => busy(made, async () => {
           await api('POST', `/recipes/${item.recipeId}/cooks`, { cookedOn: today() });
+          for (const side of item.sides) {
+            if (side.recipeId && side.lastCooked !== today()) await api('POST', `/recipes/${side.recipeId}/cooks`, { cookedOn: today(), side: true });
+          }
           plan = await api('GET', `/plans/${planId}`);
           draw();
           toast('Added to your cooking log');
@@ -454,12 +480,14 @@ async function planPage(id) {
           h('div', { class: 'row' },
             h('label', {}, 'Covers', h('select', { onchange: (e) => edit(e.target, { meals: Number(e.target.value) }) },
               Array.from({ length: Math.max(14, item.meals) }, (_, n) => h('option', { value: n + 1, selected: n + 1 === item.meals }, `${n + 1} ${mealWord(n + 1)}`)))),
-            h('label', {}, 'Swap', picker(`Swap ${item.title}`, item.recipeId, (control, recipeId) => edit(control, { recipeId })))),
+            h('label', {}, 'Swap', picker(`Swap ${item.title}`, item.recipeId, (control, recipeId) => edit(control, { recipeId, sides: item.sides.map(plainSide).filter((s) => s.recipeId !== recipeId) })))),
+          ...sidesPart(item, edit),
           h('div', { class: 'row' },
             item.lastCooked === today() ? h('span', { class: 'made' }, 'Made today') : made,
             h('button', { type: 'button', class: 'link', 'aria-label': `Remove ${item.title}`, onclick: (e) => change(e.currentTarget, { items: items().filter((_, n) => n !== index) }) }, 'Remove')));
       })),
       h('div', {}, picker('Add another dish', null, (control, recipeId) => change(control, { items: [...items(), { recipeId, meals: 1 }] }))),
+      h('datalist', { id: 'side-ideas' }, recipes.map((r) => h('option', { value: r.title }))),
       h('p', { class: 'hint' }, 'Cooking ahead? Chill leftovers quickly, and freeze any portions you won’t eat within two days.'));
   }
 
@@ -518,6 +546,77 @@ async function planPage(id) {
   return () => show('Plan and shop', summary, h('div', { class: 'plan' }, dishes, shop));
 }
 
+// ---------- Variety ----------
+async function varietyPage() {
+  const periods = [[28, 'Last 4 weeks'], [91, 'Last 3 months'], [365, 'Last year']];
+  const results = h('div', { class: 'stack' });
+  const links = (recipes) => recipes.flatMap((r, n) => [n > 0 && ', ', h('a', { href: `#/recipe/${r.id}` }, r.title), r.count > 1 && ` × ${r.count}`]);
+  const period = h('select', { 'aria-label': 'Period', onchange: () => busy(period, load) }, periods.map(([days, label]) => h('option', { value: days }, label)));
+
+  async function load() {
+    const data = await api('GET', `/variety?days=${period.value}`);
+    if (!data.meals) {
+      results.replaceChildren(h('div', { class: 'empty' }, h('h2', {}, 'No meals logged in this period'),
+        h('p', {}, 'Open a recipe you have cooked, choose the date and press “I made this”. Your meals will add up here.'),
+        h('a', { class: 'button', href: '#/' }, 'Go to your recipes')));
+      return;
+    }
+    const most = data.foods[0].count;
+    results.replaceChildren(
+      h('p', {}, `You logged ${data.meals} ${data.meals === 1 ? 'meal' : 'meals'}.${data.meals < 5 ? ' That is only a few, so take this as a rough picture.' : ''}`),
+      h('section', { class: 'panel' }, h('h2', {}, 'Main foods, by times cooked'), h('ul', { class: 'bars' }, data.foods.map((f) => {
+        const bar = h('div', { class: 'bar-fill' });
+        bar.style.width = `${(f.count / most) * 100}%`;
+        return h('li', {}, h('div', { class: 'name' }, h('span', {}, f.label), h('span', {}, String(f.count))),
+          h('div', { class: 'track', 'aria-hidden': 'true' }, bar), h('p', { class: 'meta' }, links(f.recipes)));
+      }))),
+      data.missing.length ? h('section', { class: 'panel' }, h('h2', {}, 'Not cooked in this period'), data.missing.map((m) => h('p', {}, h('strong', {}, m.label), ': ',
+        m.recipes.length ? ['you have ', ...links(m.recipes)] : 'none saved yet, so one to look out for'))) : '',
+      h('section', { class: 'panel' }, h('h2', {}, `${data.plants.length} different fruit and veg`),
+        h('p', {}, data.plants.length ? data.plants.join(', ') : 'None found in the ingredients of these meals.'),
+        h('p', { class: 'hint' }, 'Counted from recipe ingredients, leaving out garlic, herbs and other flavourings.')));
+  }
+  await load();
+  return () => show('Variety', h('div', { class: 'stack' }, h('h1', {}, 'What you’ve been eating'), h('div', { class: 'row' }, h('div', {}, period)), results));
+}
+
+// ---------- Backup ----------
+async function backupPage() {
+  let info = await api('GET', '/backup');
+  const body = h('div', { class: 'stack' });
+  const result = h('p', { class: 'path', role: 'status' });
+  const error = h('p', { class: 'error', role: 'alert' });
+  const fail = (message) => { error.textContent = message; };
+
+  function draw() {
+    const now = h('button', { type: 'button', class: 'primary', onclick: () => busy(now, async () => {
+      error.textContent = '';
+      result.textContent = '';
+      info = await api('POST', '/backup', {});
+      draw();
+      result.textContent = `Saved ${info.recipes} ${info.recipes === 1 ? 'recipe' : 'recipes'}, with your notes, cooking log and plans.${info.file ? ` The copy is at ${info.file}` : ''}`;
+    }, fail) }, 'Back up now');
+    const folder = h('input', { name: 'folder', required: true, value: info.folder || info.suggested, placeholder: 'D:\\Backups', autocomplete: 'off' });
+    const save = h('button', { class: info.ready ? '' : 'primary' }, info.ready ? 'Change folder' : 'Use this folder');
+    body.replaceChildren(...[
+      info.ready && h('section', { class: 'panel' },
+        h('p', {}, info.lastAt ? `Last backup: ${new Date(info.lastAt).toLocaleString('en-GB', { dateStyle: 'medium', timeStyle: 'short' })}` : 'No backup made yet.'),
+        h('div', { class: 'row' }, now)),
+      result, error,
+      info.here ? h('form', { class: 'panel', onsubmit: (e) => {
+        e.preventDefault();
+        error.textContent = '';
+        busy(save, async () => { info = await api('PUT', '/backup', { folder: folder.value }); draw(); toast('Backup folder saved'); }, fail);
+      } }, h('label', {}, 'Backup folder', h('span', { class: 'hint' }, 'Pick somewhere that is not only on this computer, such as OneDrive or a USB drive. Backups go in a “WeeklyShop backups” folder inside it.'), folder), h('div', { class: 'row' }, save))
+        : !info.ready && h('p', { class: 'notice' }, 'Choose a backup folder first, on the computer that runs WeeklyShop. After that you can back up from here too.'),
+      h('section', { class: 'panel' }, h('h2', {}, 'Getting your recipes back'),
+        h('p', {}, 'Close WeeklyShop. Copy the backup you want into the app’s “data” folder and rename it weeklyshop.db, moving any existing weeklyshop.db somewhere safe first. Then start WeeklyShop.')),
+    ].filter(Boolean));
+  }
+  draw();
+  return () => show('Back up', h('div', { class: 'stack' }, h('h1', {}, 'Back up your recipes'), h('p', {}, 'Your recipes are stored only on the computer that runs WeeklyShop. Each backup is a new, separate copy.'), body));
+}
+
 // ---------- Routing ----------
 let navigation = 0;
 async function route(moveFocus = true) {
@@ -530,6 +629,8 @@ async function route(moveFocus = true) {
     else if (page === 'recipe') render = await recipePage(id);
     else if (page === 'plan') render = await planPage(id);
     else if (page === 'avoid') render = await avoidPage();
+    else if (page === 'variety') render = await varietyPage();
+    else if (page === 'backup') render = await backupPage();
     else render = await libraryPage();
   } catch (error) {
     render = () => show('WeeklyShop', h('div', { class: 'empty' }, h('h1', {}, 'That did not load'), h('p', {}, error.message), h('a', { class: 'button', href: '#/' }, 'Back to your recipes')));
@@ -537,7 +638,7 @@ async function route(moveFocus = true) {
   // Ignore a slow page if the user has already moved on.
   if (current !== navigation) return;
   render();
-  const section = ['plan', 'avoid'].includes(page) ? `#/${page}` : '#/';
+  const section = ['plan', 'variety', 'avoid', 'backup'].includes(page) ? `#/${page}` : '#/';
   document.querySelectorAll('nav a').forEach((a) => (a.getAttribute('href') === section ? a.setAttribute('aria-current', 'page') : a.removeAttribute('aria-current')));
   if (moveFocus) main.focus({ preventScroll: true });
 }

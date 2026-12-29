@@ -111,7 +111,15 @@ textarea { resize: vertical; }
 .tags:empty { display: none; }
 .tags li { display: flex; align-items: center; padding-left: .9rem; border: 1px solid var(--line); border-radius: 2rem; background: var(--surface); }
 .tags .link { min-height: 2.25rem; min-width: 2.25rem; font-size: 1.2rem; text-decoration: none; }
+.sides { list-style: none; margin: 0; padding: 0; }
+.sides li { display: flex; justify-content: space-between; align-items: center; gap: 1rem; border-bottom: 1px solid var(--line); overflow-wrap: anywhere; }
+.bars { list-style: none; margin: 0; padding: 0; display: grid; gap: 1.25rem; }
+.bars .name { display: flex; justify-content: space-between; gap: 1rem; font-weight: 600; }
+.bars .track { height: .75rem; margin: .3rem 0 .35rem; }
+.bars .bar-fill { height: 100%; border-radius: 0 4px 4px 0; background: var(--brand); }
+footer { padding: 0 1rem 2rem; text-align: center; }
+.path { overflow-wrap: anywhere; }
 .inline { display: grid; grid-template-columns: 1fr auto; gap: .6rem; }
 @media (min-width: 60rem) { .plan { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
-@media (max-width: 45rem) { nav { order: 3; width: 100%; justify-content: space-between; } nav a { padding: .5rem; font-size: .95rem; } }
+@media (max-width: 45rem) { nav { order: 3; width: 100%; flex-wrap: wrap; justify-content: space-between; gap: 0; } nav a { padding: .5rem .4rem; font-size: .92rem; } }
 @media (max-width: 30rem) { .tools { grid-template-columns: 1fr; } .grid { grid-template-columns: 1fr; } }

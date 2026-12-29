@@ -5,10 +5,12 @@ import { spawn } from 'node:child_process';
 import { readFile } from 'node:fs/promises';
 import { fileURLToPath } from 'node:url';
 import { InputError, openStore } from './db.js';
+import { checkFolder, makeBackup, suggestedFolder } from './backup.js';
 import { ALLERGEN_OPTIONS, conflicts } from './diet.js';
 import { importFromText, importFromUrl } from './importer.js';
 import { buildShoppingList } from './ingredients.js';
 import { choosePlan, readAnswers, varietyTip } from './planner.js';
+import { summariseVariety } from './variety.js';
 
 const PUBLIC = new URL('../public/', import.meta.url);
 const FILES = {
@@ -51,6 +53,9 @@ function checkCaller(req) {
   if (req.headers.origin && req.headers.origin !== `http://${host}`) throw new HttpError(403, 'Unexpected origin.');
 }
 
+const isThisComputer = (req) => ['127.0.0.1', '::1', '::ffff:127.0.0.1'].includes(req.socket.remoteAddress);
+const localDate = (d) => [d.getFullYear(), d.getMonth() + 1, d.getDate()].map((n) => String(n).padStart(2, '0')).join('-');
+
 export function createApp(store, { importUrl = importFromUrl } = {}) {
   const found = (value) => { if (!value) throw new HttpError(404, 'Not found.'); return value; };
 
@@ -60,19 +65,51 @@ export function createApp(store, { importUrl = importFromUrl } = {}) {
   /** A saved plan plus everything worked out from the recipes as they are now. */
   function fullPlan(plan) {
     const recipes = new Map(allRecipes().map((r) => [r.id, r]));
-    const items = plan.items.filter((i) => recipes.has(i.recipeId)).map(({ recipeId, meals }) => {
+    const items = plan.items.filter((i) => recipes.has(i.recipeId)).map(({ recipeId, meals, sides = [] }) => {
       const recipe = recipes.get(recipeId);
       const portions = meals * plan.answers.people;
-      return { recipeId, meals, portions, scale: recipe.servings ? portions / recipe.servings : 1, recipe };
+      const scaleFor = (r) => (r.servings ? portions / r.servings : 1);
+      return {
+        recipeId, meals, portions, scale: scaleFor(recipe), recipe,
+        // A side is either a saved recipe or just a few words, such as "green salad".
+        sides: sides.filter((s) => s.name || recipes.has(s.recipeId)).map((s) => {
+          if (s.name) return { name: s.name, title: s.name, avoid: conflicts({ title: s.name, ingredients: [] }, store.diet()), scale: 1, ingredients: [s.name] };
+          const r = recipes.get(s.recipeId);
+          return { recipeId: r.id, title: r.title, avoid: r.avoid, lastCooked: r.lastCooked, scale: scaleFor(r), ingredients: r.ingredients };
+        }),
+      };
     });
     return {
       ...plan,
       items: items.map(({ recipe, ...item }) => ({
         ...item, title: recipe.title, servings: recipe.servings, totalMinutes: recipe.totalMinutes, lastCooked: recipe.lastCooked, avoid: recipe.avoid,
+        sides: item.sides.map(({ ingredients, ...side }) => side),
       })),
       tip: varietyTip(items.map((i) => i.recipe)),
-      shopping: buildShoppingList(items.map(({ recipe, scale }) => ({ title: recipe.title, ingredients: recipe.ingredients, scale }))),
+      shopping: buildShoppingList(items.flatMap(({ recipe, scale, sides }) => [
+        { title: recipe.title, ingredients: recipe.ingredients, scale },
+        ...sides.map((s) => ({ title: s.name ? `With ${recipe.title}` : s.title, ingredients: s.ingredients, scale: s.scale })),
+      ])),
     };
+  }
+
+  function cleanSide(side, mainId) {
+    if (side?.recipeId) {
+      const recipeId = Number(side.recipeId);
+      if (recipeId === mainId) throw new InputError('That is already the main dish.');
+      if (!Number.isInteger(recipeId) || !store.get(recipeId)) throw new InputError('That recipe no longer exists.');
+      return { recipeId };
+    }
+    const name = String(side?.name ?? '').trim().slice(0, 100);
+    if (!name) throw new InputError('Type a side to add.');
+    return { name };
+  }
+
+  function backupInfo(req) {
+    const { folder = '', lastAt = null } = store.setting('backup', {});
+    // Folder addresses often contain a person's name, so other devices are only told whether one is set.
+    const here = isThisComputer(req);
+    return { here, ready: Boolean(folder), lastAt, folder: here ? folder : '', suggested: here ? suggestedFolder() : '' };
   }
 
   function changePlan(plan, input) {
@@ -80,9 +117,12 @@ export function createApp(store, { importUrl = importFromUrl } = {}) {
     if ('items' in input) {
       if (!Array.isArray(input.items) || input.items.length > 28) throw new InputError('That plan is not valid.');
       changes.items = input.items.map((i) => {
-        const item = { recipeId: Number(i?.recipeId), meals: Number(i?.meals) };
+        const item = { recipeId: Number(i?.recipeId), meals: Number(i?.meals), sides: [] };
         if (!Number.isInteger(item.meals) || item.meals < 1 || item.meals > 28) throw new InputError('Meals must be between 1 and 28.');
         if (!Number.isInteger(item.recipeId) || !store.get(item.recipeId)) throw new InputError('That recipe no longer exists.');
+        const sides = Array.isArray(i.sides) ? i.sides.slice(0, 8).map((s) => cleanSide(s, item.recipeId)) : [];
+        const same = (a, b) => (a.name ?? a.recipeId).toString().toLowerCase() === (b.name ?? b.recipeId).toString().toLowerCase();
+        item.sides = sides.filter((s, n) => sides.findIndex((other) => same(s, other)) === n);
         return item;
       });
     }
@@ -131,6 +171,29 @@ export function createApp(store, { importUrl = importFromUrl } = {}) {
         return fullPlan(changePlan(found(store.getPlan(id)), changes));
       }
       case 'DELETE /api/plans/:id': found(store.removePlan(id)); return { ok: true };
+      case 'GET /api/variety': {
+        const days = Number(new URL(req.url, 'http://localhost').searchParams.get('days'));
+        if (![28, 91, 365].includes(days)) throw new InputError('Unknown period.');
+        const now = new Date();
+        const from = new Date(now.getFullYear(), now.getMonth(), now.getDate() - days + 1);
+        return summariseVariety(store.cooksBetween(localDate(from), localDate(now)), allRecipes(), store.diet());
+      }
+      case 'GET /api/backup': return backupInfo(req);
+      case 'PUT /api/backup': {
+        const { folder } = await readJson(req);
+        // Only from this computer, so a phone on the Wi-Fi can't make the app write files elsewhere.
+        if (!isThisComputer(req)) throw new HttpError(403, 'Choose the backup folder on the computer that runs WeeklyShop.');
+        store.saveSetting('backup', { ...store.setting('backup', {}), folder: checkFolder(folder) });
+        return backupInfo(req);
+      }
+      case 'POST /api/backup': {
+        await readJson(req);
+        const settings = store.setting('backup', {});
+        if (!settings.folder) throw new InputError('Choose a backup folder first.');
+        const { file, recipes, at } = makeBackup(store, settings.folder);
+        store.saveSetting('backup', { ...settings, lastAt: at });
+        return { ...backupInfo(req), recipes, file: isThisComputer(req) ? file : '' };
+      }
       case 'POST /api/import': {
         const { url, text } = await readJson(req);
         const result = url ? await importUrl(url) : importFromText(text);

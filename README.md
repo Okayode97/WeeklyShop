@@ -9,9 +9,11 @@ A personal recipe library that remembers what you cook. It runs on your own comp
 - Logs each time you make something, and sorts by what you haven't made for longest
 - Plans one or two weeks of meals from your recipes, favouring what you haven't had lately
 - Builds a shopping list with amounts scaled to the people eating, converted to metric and grouped by aisle
+- Lets you add sides to a planned dish without counting them as extra meals
+- Shows what you have been eating: main foods, fruit and veg, and what is missing
 - Marks allergens and foods you avoid, and leaves them out of plans
 
-Planned: a food-variety view and new recipe suggestions.
+Planned: new recipe suggestions.
 
 Allergen marking looks for words in the ingredients and can miss things. Always check the recipe and the packets.
 
@@ -63,7 +65,11 @@ You always see the result before it is saved.
 
 ## Your data
 
-Everything is stored in `data/weeklyshop.db`. To back up, close the app and copy that file. It is excluded from git.
+Everything is stored in `data/weeklyshop.db`. It is excluded from git, so pushing your code does not back up your recipes.
+
+To back up, choose **Back up your recipes** at the bottom of any page. Pick a folder once, ideally one that syncs or is on another drive, and each backup saves a new dated copy there. The folder can only be chosen on the computer that runs the app.
+
+To restore, close the app, move the current `data/weeklyshop.db` somewhere safe, then copy a backup into `data` and rename it `weeklyshop.db`.
 
 ## Tests
 

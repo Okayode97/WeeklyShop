@@ -131,11 +131,14 @@ test('upgrades a library saved by the first version without losing anything', (t
   first.close();
   const old = new DatabaseSync(path);
   old.exec('ALTER TABLE recipes DROP COLUMN suggest');
+  old.exec("INSERT INTO cooks (recipe_id, cooked_on, comment) VALUES (1, '2026-12-01', 'Good')");
+  old.exec('ALTER TABLE cooks DROP COLUMN side');
   old.close();
 
   const store = openStore(path);
   const [recipe] = store.list();
   assert.deepEqual([recipe.title, recipe.tags, recipe.notes, recipe.suggest], ['Gratin', ['side', 'cheesy'], 'Extra gruyere', true]);
   assert.equal(store.update(recipe.id, { suggest: false }).suggest, false);
+  assert.deepEqual([store.get(1).cooks[0].comment, store.get(1).cooks[0].side], ['Good', 0]);
   store.close();
 });
