@@ -19,17 +19,37 @@ Allergen marking looks for words in the ingredients and can miss things. Always 
 
 You need [Node.js](https://nodejs.org) 24 or newer. There is nothing else to install.
 
-On Windows, double-click `Start WeeklyShop.cmd`. On any system:
+Download or clone this repository, then choose how you want to use the app:
 
-```
-npm start
-```
+| | Command, run in the project folder | Or, on Windows, double-click | Laptop | Phone |
+|---|---|---|---|---|
+| **Laptop only** | `npm start` | `Start WeeklyShop.cmd` | Yes | No |
+| **Laptop and phone** | `npm run start:phone` | `Start WeeklyShop (phone access).cmd` | Yes | Yes, on the same Wi-Fi |
 
-Then open http://localhost:4321. Set `PORT` to use a different port.
+Run one at a time. Both use the same recipes, so you can switch whenever you like. Keep the window open while you use the app, and press `Ctrl + C` in it to stop.
+
+### On your laptop
+
+Open http://localhost:4321. The Windows launchers open it for you.
+
+To use a different port, set the `PORT` environment variable before starting.
 
 ### On your phone
 
-Run `npm run start:phone` (or `Start WeeklyShop (phone access).cmd`) and open the address it prints. Your phone must be on the same Wi-Fi and the computer must stay on. There is no password, so only do this on a network you trust.
+1. Connect your phone to the same Wi-Fi as your laptop.
+2. On the laptop, start the **laptop and phone** version.
+3. The window lists one or more addresses, such as `http://192.168.1.20:4321`. Type one into your phone's browser, including the `http://`.
+4. Optional: use your browser's "Add to Home Screen" to open it like an app.
+
+The laptop must stay on and awake. Its address can change from time to time, so if a saved one stops working, check the window for the current one.
+
+> **There is no password.** Anyone on the same network can open and change your recipes while phone access is on. Use it only on Wi-Fi you trust, never on public or hotel Wi-Fi, and do not open a port on your router for it.
+
+### If your phone can't connect
+
+- **Check the right version is running.** The window should say "On your phone (same Wi-Fi), open one of these". If it doesn't, stop the app and run `npm run start:phone`.
+- **Check the firewall on the laptop.** On Windows, set your home Wi-Fi to **Private network** and allow Node.js on private networks. Security software with its own firewall may need Node.js allowed there too.
+- **Check both devices are on the same network.** Guest Wi-Fi often stops devices from reaching each other, and a VPN on either device can get in the way.
 
 ## Importing from links
 
